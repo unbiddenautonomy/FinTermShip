@@ -33,6 +33,8 @@ export interface FastBrief {
 
 export interface FastDeck {
   id: string;
+  /** The heading it is listed under. Decks come in the order to learn them. */
+  group: string;
   name: string;
   blurb: string;
   brief: FastBrief[];
@@ -122,6 +124,24 @@ export function pickFast(items: FastItem[], rec: FastRecord, today: string, rng:
   const later = mixed.filter((i) => rec[i.id] && rec[i.id].due > today).sort((x, y) => box(x) - box(y) || (rec[x.id].due < rec[y.id].due ? -1 : 1));
   // Asked in a mixed order, so the weak ones are not all at the front.
   return shuffled([...due, ...fresh, ...later].slice(0, size), rng);
+}
+
+/** Questions from each deck in a gap check. */
+export const GAP_PER_DECK = 2;
+
+/**
+ * A gap check: a couple of questions from every deck, so one sitting shows which decks are weak.
+ * From each deck it takes what has never been asked first, then what is held least firmly.
+ */
+export function pickGapCheck(decks: Pick<FastDeck, 'items'>[], rec: FastRecord, rng: () => number, per = GAP_PER_DECK): FastItem[] {
+  const out: FastItem[] = [];
+  for (const d of decks) {
+    const mixed = shuffled(d.items, rng);
+    const fresh = mixed.filter((i) => !rec[i.id]);
+    const met = mixed.filter((i) => rec[i.id]).sort((x, y) => rec[x.id].b - rec[y.id].b);
+    out.push(...[...fresh, ...met].slice(0, per));
+  }
+  return shuffled(out, rng);
 }
 
 /** Two devices' records: each item keeps its later answer. */

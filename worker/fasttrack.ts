@@ -33,6 +33,7 @@ const built = (() => {
     }
   const decks: FastDeck[] = (data.decks as (Omit<FastDeck, 'brief' | 'items'> & { brief: RawBrief[]; items: (Omit<FastItem, 'kind'> & { kind: string })[] })[]).map((d) => ({
     id: d.id,
+    group: d.group,
     name: d.name,
     blurb: d.blurb,
     brief: d.brief.map((b) => ({ t: b.t, line: b.line, ...(b.g && names.has(b.g) ? { name: names.get(b.g)! } : {}) })),
@@ -48,7 +49,7 @@ const built = (() => {
       options: i.options,
       why: i.why,
     }));
-  if (fromSyllabus.length) decks.push({ id: 'syllabus', name: 'From the syllabus', blurb: 'The desk-talk lines learners meet in lessons, for the trading-floor areas.', brief: [], items: fromSyllabus });
+  if (fromSyllabus.length) decks.push({ id: 'syllabus', group: 'From the lessons', name: 'From the syllabus', blurb: 'The desk-talk lines learners meet in lessons, for the trading-floor areas.', brief: [], items: fromSyllabus });
   return { decks };
 })();
 

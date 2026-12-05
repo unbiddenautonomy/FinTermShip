@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import data from '../data/fasttrack.json';
 import { fastTrack, TALK_AREAS } from '../../worker/fasttrack';
 import { addDays } from './dates';
-import { answerFast, BOX_DAYS, fastCounts, fastMs, FLUENT_BOX, mergeFast, pickFast, ROUND_SIZE, TOP_BOX, type FastItem, type FastRecord } from './fasttrack';
+import { answerFast, BOX_DAYS, fastCounts, fastMs, FLUENT_BOX, GAP_PER_DECK, mergeFast, pickFast, pickGapCheck, ROUND_SIZE, TOP_BOX, type FastItem, type FastRecord } from './fasttrack';
 import { seededRng } from './questions';
 import { mergeProgress } from './sync';
 import { newProgress } from './scheduler';
@@ -75,6 +75,27 @@ describe('fast track: which items a round asks', () => {
   });
 });
 
+describe('fast track: the gap check', () => {
+  const decks = [0, 1, 2].map((d) => ({ items: items.slice(d * 10, d * 10 + 10) }));
+
+  it('asks the same few from every deck', () => {
+    const round = pickGapCheck(decks, {}, seededRng(5));
+    expect(round).toHaveLength(decks.length * GAP_PER_DECK);
+    for (const d of decks) expect(round.filter((i) => d.items.includes(i))).toHaveLength(GAP_PER_DECK);
+  });
+
+  it('asks what has never been asked first, then what is held least firmly', () => {
+    const rec: FastRecord = {};
+    // Deck 0: all but one met. Deck 1: all met, two of them weak.
+    for (const i of decks[0].items.slice(1)) rec[i.id] = { b: 3, due: today, at: 0, n: 3, miss: 0 };
+    decks[1].items.forEach((i, n) => (rec[i.id] = { b: n < 2 ? 0 : 4, due: today, at: 0, n: 3, miss: 0 }));
+    const ids = pickGapCheck(decks, rec, seededRng(9)).map((i) => i.id);
+    expect(ids).toContain(decks[0].items[0].id);
+    expect(ids).toContain(decks[1].items[0].id);
+    expect(ids).toContain(decks[1].items[1].id);
+  });
+});
+
 describe('fast track: sync', () => {
   it('keeps each item’s later answer from two devices, whichever order they merge in', () => {
     const a: FastRecord = { x: { b: 2, due: today, at: 10, n: 2, miss: 0 }, y: { b: 0, due: today, at: 5, n: 1, miss: 1 } };
@@ -93,7 +114,11 @@ describe('fast track: the decks', () => {
   const all = decks.flatMap((d) => d.items);
 
   it('has every deck with a brief and enough to drill', () => {
-    expect(data.decks.length).toBeGreaterThanOrEqual(8);
+    expect(data.decks.length).toBeGreaterThanOrEqual(17);
+    // Listed under their group, each group in one run.
+    const groups = decks.map((d) => d.group);
+    expect(groups.filter((g, i) => g !== groups[i - 1]).length).toBe(new Set(groups).size);
+    expect(groups.every(Boolean)).toBe(true);
     for (const d of data.decks) {
       expect(d.brief.length, d.id).toBeGreaterThanOrEqual(5);
       expect(d.items.length, d.id).toBeGreaterThanOrEqual(ROUND_SIZE);

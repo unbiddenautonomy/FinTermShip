@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadFastTrack } from '../lib/fasttrackApi';
-import { answerFast, fastCounts, fastMs, FLUENT_BOX, pickFast, ROUND_SIZE, type FastDeck, type FastItem, type FastRecord } from '../lib/fasttrack';
+import { answerFast, fastCounts, fastMs, FLUENT_BOX, GAP_PER_DECK, pickFast, pickGapCheck, ROUND_SIZE, type FastDeck, type FastItem, type FastRecord } from '../lib/fasttrack';
 import { buzz } from '../lib/motion';
 import type { Progress } from '../lib/types';
 import { ArrowLeft, Check, Cross } from './icons';
@@ -38,7 +38,11 @@ interface Outcome {
   ms: number;
 }
 
-type Stage = { name: 'decks' } | { name: 'brief'; deck: FastDeck } | { name: 'run'; scope: FastDeck | null; queue: Asked[]; at: number; first: Outcome[] } | { name: 'done'; scope: FastDeck | null; first: Outcome[] };
+/** What a round draws on: one deck, every deck mixed, or a gap check (a couple from each deck). */
+type Scope = FastDeck | 'mixed' | 'gap';
+type Stage = { name: 'decks' } | { name: 'brief'; deck: FastDeck } | { name: 'run'; scope: Scope; queue: Asked[]; at: number; first: Outcome[] } | { name: 'done'; scope: Scope; first: Outcome[] };
+
+const scopeName = (s: Scope) => (s === 'mixed' ? 'Mixed round' : s === 'gap' ? 'Gap check' : s.name);
 
 /** A missed question comes back this many questions later, at most this many times. */
 const BACK_AFTER = 3;
@@ -80,9 +84,11 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
   useEffect(load, [load]);
 
   const all = useMemo(() => (decks ?? []).flatMap((d) => d.items), [decks]);
+  const deckOf = useMemo(() => new Map((decks ?? []).flatMap((d) => d.items.map((i) => [i.id, d] as const))), [decks]);
 
-  const start = (scope: FastDeck | null) => {
-    const items = pickFast(scope ? scope.items : all, live.current.fast ?? {}, today, Math.random);
+  const start = (scope: Scope) => {
+    const mine = live.current.fast ?? {};
+    const items = scope === 'gap' ? pickGapCheck(decks ?? [], mine, Math.random) : pickFast(scope === 'mixed' ? all : scope.items, mine, today, Math.random);
     if (!items.length) return;
     setStage({ name: 'run', scope, queue: items.map((item) => ({ item, order: shuffledOrder(item.options.length), again: 0 })), at: 0, first: [] });
     window.scrollTo(0, 0);
@@ -115,7 +121,8 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
         asked={stage.queue[stage.at]}
         at={stage.at}
         of={stage.queue.length}
-        scope={stage.scope?.name ?? 'Mixed'}
+        comesBack={stage.scope !== 'gap'}
+        scope={deckOf.get(stage.queue[stage.at].item.id)?.name ?? scopeName(stage.scope)}
         onQuit={() => setStage(stage.first.length ? { name: 'done', scope: stage.scope, first: stage.first } : { name: 'decks' })}
         onAnswer={(right, ms) => {
           const asked = stage.queue[stage.at];
@@ -126,7 +133,8 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
             first = [...first, { item: asked.item, right, quick: ms <= fastMs(asked.item), ms }];
             onProgress({ ...live.current, fast: answerFast(live.current.fast ?? {}, asked.item, right, ms, today, Date.now()) });
           }
-          if (!right && asked.again < MAX_AGAIN) queue.splice(Math.min(queue.length, stage.at + 1 + BACK_AFTER), 0, { item: asked.item, order: shuffledOrder(asked.item.options.length), again: asked.again + 1 });
+          // A gap check measures, so a miss there is not asked again: the deck's own drill does that.
+          if (!right && stage.scope !== 'gap' && asked.again < MAX_AGAIN) queue.splice(Math.min(queue.length, stage.at + 1 + BACK_AFTER), 0, { item: asked.item, order: shuffledOrder(asked.item.options.length), again: asked.again + 1 });
           setStage({ ...stage, queue, first });
         }}
         onNext={() => {
@@ -147,19 +155,31 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
     return (
       <Frame onBack={() => setStage({ name: 'decks' })} backLabel="Decks">
         <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
-          <p className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-3">{stage.scope?.name ?? 'Mixed'} · round over</p>
+          <p className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-3">{scopeName(stage.scope)} · round over</p>
           <div className="mt-3 grid grid-cols-3 gap-3">
             <Stat label="Right" value={`${right}/${stage.first.length}`} />
             <Stat label="Right and quick" value={`${quick}`} tone="text-good-ink" />
             <Stat label="A question" value={`${secs.toFixed(1)}s`} />
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
-            <Button onClick={() => start(stage.scope)}>Another round</Button>
+            <Button onClick={() => start(stage.scope)}>{stage.scope === 'gap' ? 'Check again' : 'Another round'}</Button>
             <Button variant="secondary" onClick={() => setStage({ name: 'decks' })}>
               Back to the decks
             </Button>
           </div>
         </div>
+        {stage.scope === 'gap' && (
+          <Gaps
+            decks={decks}
+            deckOf={deckOf}
+            first={stage.first}
+            onBrief={(d) => {
+              setStage({ name: 'brief', deck: d });
+              window.scrollTo(0, 0);
+            }}
+            onDrill={start}
+          />
+        )}
         {missed.length > 0 && <Review title="Missed" tone="text-bad-ink" list={missed} />}
         {slow.length > 0 && <Review title="Right, but slow" tone="text-amber-ink" list={slow} />}
       </Frame>
@@ -197,27 +217,41 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
   }
 
   const total = fastCounts(all, rec, today);
+  const groups = [...new Set(decks.map((d) => d.group))].map((g) => [g, decks.filter((d) => d.group === g)] as const);
   return (
     <Frame onBack={onBack}>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="grid gap-3">
         <div className="grid grid-cols-3 gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5 shadow-card">
           <Stat label="Fluent" value={`${total.fluent}`} sub={`/${total.total}`} tone="text-good-ink" />
           <Stat label="Due now" value={`${total.due}`} tone={total.due ? 'text-amber-ink' : undefined} />
           <Stat label="Not met yet" value={`${total.total - total.seen}`} />
         </div>
-        <button type="button" onClick={() => start(null)} className="group flex items-center gap-4 rounded-2xl bg-ink px-5 py-4 text-left text-bg shadow-card outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-          <span className="min-w-0 flex-1">
-            <span className="block font-display text-xl font-semibold leading-tight">Mixed round</span>
-            <span className="block text-sm opacity-75">
-              {ROUND_SIZE} questions across every deck: what is due first, then what you haven't met.
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button type="button" onClick={() => start('gap')} className="group flex items-center gap-3 rounded-2xl bg-ink px-4 py-3.5 text-left text-bg shadow-card outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-xl font-semibold leading-tight">Gap check</span>
+              <span className="block text-sm leading-snug opacity-75">
+                {GAP_PER_DECK} from every deck, {decks.length * GAP_PER_DECK} in all. Ranks your decks weakest first.
+              </span>
             </span>
-          </span>
-          <span className="shrink-0 rounded-full bg-bg px-3.5 py-1.5 font-mono text-sm font-bold text-ink transition group-hover:bg-violet group-hover:text-white">Go</span>
-        </button>
+            <span className="shrink-0 rounded-full bg-bg px-3 py-1.5 font-mono text-sm font-bold text-ink transition group-hover:bg-violet group-hover:text-white">Go</span>
+          </button>
+          <button type="button" onClick={() => start('mixed')} className="group flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3.5 text-left shadow-card outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-brand">
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-xl font-semibold leading-tight text-ink">Mixed round</span>
+              <span className="block text-sm leading-snug text-ink-3">{ROUND_SIZE} across every deck: what is due first, then what you haven't met.</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-ink px-3 py-1.5 font-mono text-sm font-bold text-bg transition group-hover:bg-violet group-hover:text-white">Go</span>
+          </button>
+        </div>
       </div>
 
+      {groups.map(([group, list]) => (
+      <section key={group}>
+      <h2 className="mb-2 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-3">{group}</h2>
       <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
-        {decks.map((d, i) => {
+        {list.map((d) => {
+          const i = decks.indexOf(d);
           const c = fastCounts(d.items, rec, today);
           const pct = (n: number) => `${(n / Math.max(1, c.total)) * 100}%`;
           return (
@@ -251,9 +285,11 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
           );
         })}
       </ol>
+      </section>
+      ))}
 
       <p className="text-sm leading-relaxed text-ink-3">
-        Read a deck's brief, then drill it. An answer counts towards <b className="text-ink-2">fluent</b> only when it is right and quick: 4 seconds for a two-way call, 10 for the rest. Each quick one sends the question further out (1, 3, 7, then 21 days), and it is fluent once it has
+        The decks are in the order to learn them. Read a deck's brief, then drill it. An answer counts towards <b className="text-ink-2">fluent</b> only when it is right and quick: 4 seconds for a two-way call, 10 for the rest. Each quick one sends the question further out (1, 3, 7, then 21 days), and it is fluent once it has
         come back right {FLUENT_BOX} times. A miss comes back three questions later and starts again. None of this touches your Known, Due or Strength.
       </p>
     </Frame>
@@ -310,8 +346,53 @@ function Review({ title, tone, list }: { title: string; tone: string; list: Outc
   );
 }
 
+/** A gap check's result: every deck, weakest first, with the way straight into its brief or drill. */
+function Gaps({ decks, deckOf, first, onBrief, onDrill }: { decks: FastDeck[]; deckOf: Map<string, FastDeck>; first: Outcome[]; onBrief: (d: FastDeck) => void; onDrill: (d: FastDeck) => void }) {
+  const rows = decks
+    .map((d) => {
+      const mine = first.filter((o) => deckOf.get(o.item.id) === d);
+      return { d, asked: mine.length, right: mine.filter((o) => o.right).length, quick: mine.filter((o) => o.right && o.quick).length };
+    })
+    .filter((r) => r.asked > 0)
+    .sort((x, y) => x.right / x.asked - y.right / y.asked || x.quick / x.asked - y.quick / y.asked);
+  return (
+    <section>
+      <h2 className="mb-2 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-3">Your decks, weakest first</h2>
+      <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {rows.map(({ d, asked, right, quick }) => {
+          const verdict = right < asked ? 'Gap' : quick < asked ? 'Slow' : 'Solid';
+          const tone = right < asked ? 'bg-bad-soft text-bad-ink' : quick < asked ? 'bg-amber-soft text-amber-ink' : 'bg-good-soft text-good-ink';
+          return (
+            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+              <span className={`w-12 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-bold uppercase ${tone}`}>{verdict}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-extrabold text-ink">{d.name}</span>
+                <span className="block font-mono text-xs font-bold text-ink-3">
+                  {right}/{asked} right · {quick} quick
+                </span>
+              </span>
+              {verdict !== 'Solid' && (
+                <span className="flex gap-2">
+                  {d.brief.length > 0 && (
+                    <button type="button" onClick={() => onBrief(d)} className="rounded-xl border border-line px-3 py-1.5 text-sm font-extrabold text-ink-2 transition hover:bg-sunken hover:text-ink">
+                      Brief
+                    </button>
+                  )}
+                  <button type="button" onClick={() => onDrill(d)} className="rounded-xl bg-brand px-3 py-1.5 text-sm font-extrabold text-white transition hover:brightness-110">
+                    Drill
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 /** One question: the line, the options (keys 1 to 4), then the answer and why. */
-function Run({ asked, at, of, scope, onAnswer, onNext, onQuit }: { asked: Asked; at: number; of: number; scope: string; onAnswer: (right: boolean, ms: number) => void; onNext: () => void; onQuit: () => void }) {
+function Run({ asked, at, of, scope, comesBack, onAnswer, onNext, onQuit }: { asked: Asked; at: number; of: number; scope: string; comesBack: boolean; onAnswer: (right: boolean, ms: number) => void; onNext: () => void; onQuit: () => void }) {
   const { item, order } = asked;
   const [picked, setPicked] = useState<number | null>(null);
   const [took, setTook] = useState(0);
@@ -421,7 +502,7 @@ function Run({ asked, at, of, scope, onAnswer, onNext, onQuit }: { asked: Asked;
           {picked !== null && (
             <div className="mt-4 animate-fade" role="status">
               <p className={`font-mono text-[11px] font-bold uppercase tracking-[0.16em] ${right && quick ? 'text-good-ink' : right ? 'text-amber-ink' : 'text-bad-ink'}`}>
-                {right && quick ? 'Right and quick' : right ? 'Right, but slow' : 'Missed: back in three'} · {(took / 1000).toFixed(1)}s
+                {right && quick ? 'Right and quick' : right ? 'Right, but slow' : comesBack ? 'Missed: back in three' : 'Missed'} · {(took / 1000).toFixed(1)}s
               </p>
               <p className="mt-1 text-[15px] leading-relaxed text-ink-2">{item.why}</p>
               <div className="mt-3 flex items-center gap-3">
