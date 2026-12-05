@@ -54,6 +54,7 @@ What Nachi decided in the project chat (4 to 23 November 2026). These are settle
 - UI: targeted changes over a full revamp unless there's a really good reason (`docs/plans/ui-plan.md`).
 - Term Lines: calmer list overview, folded network map, metallic rails (PR 86). Three-letter area codes removed everywhere (PR 85).
 - Back during a lesson leaves without an "are you sure" prompt; answers are kept, the round bonus is lost.
+- Fast track (5 December 2026): an admin-only drill for desk and market talk, apart from the six modes. Its decks go to the admin with their answers and are marked in the page, so it stays instant; that is fine because only the admin gets them (`GET /api/admin/fasttrack` answers 403 to everyone else, and the bundle check covers its texts). Speed counts here even though the 10-second rule stays dropped for learners. Its record is kept apart from the shared KPIs.
 
 ## Working rules
 

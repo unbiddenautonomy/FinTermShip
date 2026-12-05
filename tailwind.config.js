@@ -40,6 +40,8 @@ export default {
         fade: { from: { opacity: '0' }, to: { opacity: '1' } },
         rise: { '0%': { transform: 'translateY(14px) scale(0.97)', opacity: '0' }, '100%': { transform: 'none', opacity: '1' } },
         grow: { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
+        // The fast track's pace bar running out. Its length is set on the element.
+        drain: { from: { transform: 'scaleX(1)' }, to: { transform: 'scaleX(0)' } },
         // A damped shake: each swing smaller than the last, like a head shake that settles.
         shake: {
           '0%,100%': { transform: 'translateX(0)' },
@@ -93,6 +95,7 @@ export default {
         rise: 'rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both',
         grow: 'grow 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both',
         tape: 'tape 60s linear infinite',
+        drain: 'drain 10s linear both',
       },
     },
   },

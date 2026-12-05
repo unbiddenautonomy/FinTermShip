@@ -12,6 +12,8 @@ export interface ModeAccess {
   admin: boolean;
   /** Takes the list the server sent back after the admin changed it. */
   setOff: (off: string[]) => void;
+  /** Opens the fast track. Only the admin has it. */
+  fastTrack?: () => void;
 }
 
 export const ModeAccessContext = createContext<ModeAccess>({ off: [], admin: false, setOff: () => undefined });

@@ -77,6 +77,16 @@ for (const h of read('modes/headlines.json')) {
 }
 for (const b of read('modes/finnections.json')) b.groups.forEach((g, i) => take(`board ${b.id}: group ${i + 1} why`, g.why));
 
+// The admin's fast track (worker/fasttrack.ts): its decks go to the admin's account only.
+for (const d of read('fasttrack.json').decks) {
+  d.brief.forEach((b, i) => take(`fast track ${d.id}: brief ${i + 1}`, b.line));
+  for (const i of d.items) {
+    take(`fast track ${i.id}`, i.q);
+    take(`fast track ${i.id}: why`, i.why);
+    i.options.forEach((o, j) => take(`fast track ${i.id}: option ${j + 1}`, o));
+  }
+}
+
 const found = samples.filter((s) => bundle.includes(s.text));
 if (found.length) {
   console.error(`The app's bundle holds ${found.length} pieces of term cards or packs, which should only come from the server. First few:`);

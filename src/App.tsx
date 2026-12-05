@@ -70,6 +70,7 @@ const LOADERS = {
   TermLines: () => import('./components/modes/TermLines').then((m) => ({ default: m.TermLines })),
   HeadlineDesk: () => import('./components/modes/HeadlineDesk').then((m) => ({ default: m.HeadlineDesk })),
   Finnections: () => import('./components/modes/Finnections').then((m) => ({ default: m.Finnections })),
+  FastTrack: () => import('./components/FastTrack').then((m) => ({ default: m.FastTrack })),
 };
 const Careers = lazy(LOADERS.Careers);
 const MockRound = lazy(LOADERS.MockRound);
@@ -100,12 +101,13 @@ const Exchange = lazy(LOADERS.Exchange);
 const TermLines = lazy(LOADERS.TermLines);
 const HeadlineDesk = lazy(LOADERS.HeadlineDesk);
 const Finnections = lazy(LOADERS.Finnections);
+const FastTrack = lazy(LOADERS.FastTrack);
 
 /**
  * Screens whose files carry content (the career map, the Guide's replies) or that ask the server
  * as they open load only when the learner opens them. The rest is code, fetched ahead while Home shows.
  */
-const ON_OPEN = new Set<keyof typeof LOADERS>(['Careers', 'Guide', 'CallIt', 'Exchange', 'TermLines', 'HeadlineDesk', 'Finnections']);
+const ON_OPEN = new Set<keyof typeof LOADERS>(['Careers', 'Guide', 'CallIt', 'Exchange', 'TermLines', 'HeadlineDesk', 'Finnections', 'FastTrack']);
 function prefetchScreens() {
   for (const [name, load] of Object.entries(LOADERS)) if (!ON_OPEN.has(name as keyof typeof LOADERS)) void load().catch(() => undefined);
 }
@@ -217,7 +219,12 @@ export default function App() {
   const { account, setAccount, sync, synced, syncNow, signedOut, site, setSite } = useAccount(progress, update);
   // Modes the admin switched off for everyone are hidden from learners; the admin keeps them, to test.
   const isAdmin = account.kind === 'in' && account.me.admin;
-  const access = useMemo(() => ({ off: site.modesOff, admin: isAdmin, setOff: (modesOff: string[]) => setSite({ modesOff }) }), [site.modesOff, isAdmin, setSite]);
+  // The fast track is the admin's alone (its decks come from an admin-only route). `npm run dev` has no accounts, so it shows there too.
+  const canFast = isAdmin || import.meta.env.DEV;
+  const access = useMemo(
+    () => ({ off: site.modesOff, admin: isAdmin, setOff: (modesOff: string[]) => setSite({ modesOff }), ...(canFast ? { fastTrack: () => setScreen({ name: 'fasttrack' }) } : {}) }),
+    [site.modesOff, isAdmin, setSite, canFast],
+  );
   const canOpen = useCallback((m: ModeId) => isAdmin || modesOn(site.modesOff).includes(m), [isAdmin, site.modesOff]);
   const cards = useCards(account);
   // If the mode on screen (or the one Learn returns to) is switched off, go back to Path.
@@ -226,7 +233,9 @@ export default function App() {
     if (account.kind === 'loading') return;
     if (!canOpen(mode)) setMode('path');
     if (shownMode && !canOpen(shownMode)) setScreen({ name: 'home' });
-  }, [account.kind, canOpen, mode, shownMode]);
+    // The fast track's address, opened by anyone but the admin, is Home.
+    if (screen.name === 'fasttrack' && !canFast) setScreen({ name: 'home' });
+  }, [account.kind, canOpen, mode, shownMode, screen.name, canFast]);
 
   /**
    * Open in the mode the learner chose in Settings, Path (Home) unless they picked another.
@@ -565,6 +574,14 @@ export default function App() {
             onOpenUnit={setOverlay}
             onOpenMock={openMock}
           />
+        </WithTabs>
+      );
+    case 'fasttrack':
+      // Until the account is known (a reload at this address), and for anyone but the admin, nothing shows.
+      if (!canFast) return <Spinner />;
+      return (
+        <WithTabs tab="home" onTab={onTab}>
+          <FastTrack progress={progress} today={today} onProgress={update} onBack={() => goMode(mode)} onLookUp={(q) => setScreen({ name: 'glossary', q })} />
         </WithTabs>
       );
     case 'mock':

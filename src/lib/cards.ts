@@ -11,6 +11,7 @@
 import { applyCards, clearTerms, hasCard, termById } from './content';
 import { loadTerms, resetTermAsks } from './terms';
 import { resetRoundStatus } from './modes/roundApi';
+import { resetFastTrack } from './fasttrackApi';
 import type { Card } from './types';
 
 // ---------- Talking to the server ----------
@@ -70,6 +71,7 @@ export async function startCards(email: string): Promise<CardsStatus> {
     tried.clear();
     resetTermAsks();
     resetRoundStatus();
+    resetFastTrack();
     account = email;
   }
   forgetStoredCards();

@@ -119,6 +119,9 @@ export const adminInvite = (quant: boolean, phase3: boolean) => api<{ code: stri
 export const adminDeleteInvite = (code: string) => api<{ ok: true }>('POST', 'admin/invites/delete', { code });
 export const adminUpdate = (id: number, change: Partial<Record<'quant' | 'phase3' | 'disabled', boolean>>) => api<{ ok: true }>('POST', 'admin/user', { id, ...change });
 
+/** The fast track's decks, with their answers (admin only). */
+export const adminFastTrack = () => api<{ decks: import('./fasttrack').FastDeck[] }>('GET', 'admin/fasttrack');
+
 export const fetchSite = () => api<Site>('GET', 'site');
 /** Switch a mode on or off for everyone (admin only). Path can't be switched off. */
 export const adminSetMode = (mode: string, on: boolean) => api<Site>('POST', 'admin/modes', { mode, on });

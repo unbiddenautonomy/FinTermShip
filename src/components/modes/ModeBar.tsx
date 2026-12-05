@@ -29,7 +29,7 @@ export function ModeBar({ progress, today, mode, onMode }: { progress: Progress;
   const streak = currentStreak(progress, today);
   const [help, setHelp] = useState(false);
   const [picking, setPicking] = useState(false);
-  const { shown, isOff } = useModeAccess();
+  const { shown, isOff, fastTrack } = useModeAccess();
   const close = useCallback(() => setPicking(false), []);
   const pick = useCallback(
     (m: ModeId) => {
@@ -106,7 +106,7 @@ export function ModeBar({ progress, today, mode, onMode }: { progress: Progress;
           <p className="text-ink-3">These are the same in every mode, because every mode reads and writes the same record of what you know.</p>
         </div>
       )}
-      {picking && <ModePicker progress={progress} k={k} modes={shown} current={mode} info={MODE_INFO} isOff={isOff} onPick={pick} onClose={close} />}
+      {picking && <ModePicker progress={progress} k={k} modes={shown} current={mode} info={MODE_INFO} isOff={isOff} onPick={pick} onClose={close} onFastTrack={fastTrack} />}
     </div>
   );
 }

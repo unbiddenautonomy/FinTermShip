@@ -129,6 +129,14 @@ describe('worker: accounts', () => {
     expect((await new Client().call('POST', '/api/signup', { email: 'other@example.com', password: 'otherpass', invite: data.code })).status).toBe(403);
     // Friends can't reach admin routes.
     expect((await friend.call('GET', '/api/admin/users')).status).toBe(403);
+    // The fast track is the admin's alone, with or without quant and phase 3 access, and signed out.
+    expect((await friend.call('GET', '/api/admin/fasttrack')).status).toBe(403);
+    expect((await friend.call('GET', '/api/admin/fasttrack')).data).not.toHaveProperty('decks');
+    expect((await new Client().call('GET', '/api/admin/fasttrack')).status).toBe(401);
+    const fast = await admin.call('GET', '/api/admin/fasttrack');
+    expect(fast.status).toBe(200);
+    expect(fast.data.decks.length).toBeGreaterThan(5);
+    expect(fast.data.decks[0].items[0]).toHaveProperty('why');
     // The admin grants phase 3, then switches the account off.
     const list = await admin.call('GET', '/api/admin/users');
     const id = list.data.users.find((u: { email: string }) => u.email === 'friend@example.com').id;

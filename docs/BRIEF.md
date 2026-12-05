@@ -1,6 +1,6 @@
 # fintermship brief
 
-Read this first. It is the one page a new session needs; keep it current. Last updated 26 November 2026. Where this page and the code disagree, the code wins: fix this page.
+Read this first. It is the one page a new session needs; keep it current. Last updated 5 December 2026. Where this page and the code disagree, the code wins: fix this page.
 
 ## What it is
 
@@ -11,6 +11,7 @@ A Duolingo-style web app for learning and remembering trading, market and quant 
 - **Stack:** React 19, TypeScript, Vite 6, Tailwind 3, Vitest; a Cloudflare Worker (`worker/`) serves the app and the API; Cloudflare D1 (SQLite) for accounts and sync (`fintermship` live, `fintermship-preview` for previews). Node 22 (`.nvmrc`). Free Cloudflare plan only: no paid services, no card on file.
 - **Content today:** 963 terms in 17 areas (864 in 15 areas plus 99 in two phase 3 areas), 72 desk-talk items, 6 drills, 14 games, 9 desk cases, 93 headlines, 48 Finnections boards, Call It decks built from the syllabus plus 369 hand-written claims, a career map and a rule-based Guide chat (no AI model). The README has the full list.
 - **Six modes** share one record of each term and one scoreboard (Learning / Due / Known, Strength, Coverage): Path (the default, the original lesson track), Term Lines (metro map), Call It (true/false cards), Recall Exchange (terms as stocks), Headline Desk and Finnections. Each mode has its own sessions and look; nothing carries over mid-session.
+- **Fast track (admin only):** the admin's own drill for desk and market talk, at `/fasttrack` (the strip under the mode picker, or Settings, Admin view). Eight decks (the four greeks; vanna, charm and the rest; dealer positioning and GEX; hedges; vol talk; decay and expiry; order flow and scalping; positioning and market talk), 138 items, plus the syllabus's own talk items for the trading-floor areas. Each deck has a one-minute brief; a round is 15 rapid questions, a miss comes back three questions later, and an item is fluent only once it has been right and quick (4 seconds for a two-way call, 10 for the rest) on spaced days. Content: `src/data/fasttrack.json`; rules: `src/lib/fasttrack.ts`; served by `GET /api/admin/fasttrack` (`worker/fasttrack.ts`) to the admin alone; screen: `src/components/FastTrack.tsx`. Its record (`progress.fast`) syncs but never touches Known, Due, Strength, XP or the streak. It is not a seventh mode: learners never see it and it can't be switched on for them.
 
 ## Standing rules
 

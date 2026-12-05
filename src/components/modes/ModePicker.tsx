@@ -96,6 +96,7 @@ export function ModePicker({
   isOff,
   onPick,
   onClose,
+  onFastTrack,
 }: {
   progress: Progress;
   k: Kpis;
@@ -105,6 +106,8 @@ export function ModePicker({
   isOff: (m: ModeId) => boolean;
   onPick: (m: ModeId) => void;
   onClose: () => void;
+  /** Opens the admin's fast track. Only the admin is handed it. */
+  onFastTrack?: () => void;
 }) {
   const first = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -220,6 +223,27 @@ export function ModePicker({
             );
           })}
         </ul>
+        {onFastTrack && (
+          <div className="px-4 pb-6 sm:px-7 sm:pb-7">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onFastTrack();
+              }}
+              className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-violet/60 bg-surface px-4 py-3 text-left outline-none transition hover:border-violet hover:bg-violet-soft focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ink font-mono text-sm font-bold text-bg">Γ</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="text-base font-extrabold text-ink">Fast track</span>
+                  <span className="rounded bg-ink px-1 text-[9px] font-extrabold uppercase leading-4 tracking-wider text-bg">admin only</span>
+                </span>
+                <span className="block text-[12.5px] leading-snug text-ink-3 sm:text-sm">Desk and market talk at speed: greeks, hedges, dealer gamma, vol, decay, order flow.</span>
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
