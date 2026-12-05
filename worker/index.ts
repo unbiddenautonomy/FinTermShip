@@ -22,6 +22,7 @@ import { dealPractice, markPractice } from './practice';
 import { buildSession, dealSession, dealSums, importKey, markAnswer, mockSumTerms, newKeyBytes, sessionTermIds } from './session';
 import { dealRound, markRound, modeStatus } from './rounds';
 import { signInPage } from './signin';
+import { fastTrack } from './fasttrack';
 
 // ---------- The few Cloudflare types this file uses ----------
 interface D1Result<T> {
@@ -596,6 +597,9 @@ export async function handleApi(request: Request, env: Env, now = Date.now()): P
   // ---------- Admin ----------
   if (url.pathname.startsWith('/api/admin/')) {
     if (!user.admin) return fail(403, 'Only the admin can do that.');
+
+    // The fast track's decks, with their answers: the admin's own drill (worker/fasttrack.ts).
+    if (route === 'GET /api/admin/fasttrack') return json(fastTrack());
 
     if (route === 'GET /api/admin/users') {
       const { results } = await db

@@ -9,6 +9,7 @@
  * order-free for everything except settings, focus and the streak, so two
  * devices that sync in any order end up with the same progress.
  */
+import { mergeFast } from './fasttrack';
 import type { Marks, ModeId, ModeRecord, ModeRecords } from './modes/knowledge';
 import type { DayStats, DrillRecord, Progress, TermState } from './types';
 
@@ -93,6 +94,7 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
       return { ...best, tries: Math.max(x.tries, y.tries) };
     });
   if (a.modes || b.modes) out.modes = mergeModes(a.modes ?? {}, b.modes ?? {});
+  if (a.fast || b.fast) out.fast = mergeFast(a.fast, b.fast);
   if (a.easyQuiz || b.easyQuiz) {
     // Terms missed on either device stay missed, and the quiz is done once either finished or skipped it.
     const done = later(a.easyQuiz?.done, b.easyQuiz?.done);

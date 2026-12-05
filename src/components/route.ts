@@ -18,6 +18,8 @@ export type Tab = 'home' | 'progress' | 'guide' | 'glossary' | 'settings';
 export type Screen =
   | { name: Tab; sheet?: string; q?: string }
   | { name: 'careers' }
+  /** The admin's fast track (src/components/FastTrack.tsx). */
+  | { name: 'fasttrack' }
   | { name: 'mock'; round: string }
   | { name: Exclude<ModeId, 'path'> }
   | { name: 'lesson'; plan: DealtPlan; seed: number; mode?: Exclude<ModeId, 'path'> }
@@ -95,6 +97,7 @@ function read(url: string): Place | null {
   // A dealt screen reloaded: there is nothing to bring back.
   if (first && DEALT.includes(first)) return null;
   if (first === 'careers') return { screen: { name: 'careers' }, overlay: unit };
+  if (first === 'fasttrack') return { screen: { name: 'fasttrack' }, overlay: null };
   if (first === 'glossary') return { screen: { name: 'glossary', ...(q ? { q } : {}) }, overlay: unit };
   if (first && isTab(first)) return { screen: { name: first }, overlay: unit };
   if (first && isModeId(first) && first !== 'path') return { screen: { name: first }, overlay: unit };

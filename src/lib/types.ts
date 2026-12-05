@@ -225,6 +225,8 @@ export interface Progress {
   mocks?: Record<string, { best: number; total: number; date: string; tries: number }>;
   /** Per-mode records (sessions, answers, Call It's best run, the Exchange index history). Never part of the shared KPIs. */
   modes?: import('./modes/knowledge').ModeRecords;
+  /** The admin's fast track: each item's record, by item id (src/lib/fasttrack.ts). Never part of the shared KPIs. */
+  fast?: import('./fasttrack').FastRecord;
   /** The easy-terms quiz: terms missed in it so far, and the day it was finished or skipped. */
   easyQuiz?: EasyQuiz;
   /** When progress was last reset or replaced from a backup (ms). Sync keeps the newest start over the merge. */

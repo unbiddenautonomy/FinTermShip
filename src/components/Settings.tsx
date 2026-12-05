@@ -41,7 +41,7 @@ export function Settings({ progress, today, persisted, onChange, account, sync, 
   const [texture, pickTexture] = useState(getTexture);
   const s = progress.settings;
   const minutes = s.newPerDay;
-  const { shown, off: modesOff, admin } = useModeAccess();
+  const { shown, off: modesOff, admin, fastTrack } = useModeAccess();
   // Any mode can be the start screen.
   const modes = shown;
   // A learner's landing mode that the admin switched off opens Path instead; the admin's own choice stands.
@@ -169,6 +169,17 @@ export function Settings({ progress, today, persisted, onChange, account, sync, 
             </div>
             <Toggle checked={!!s.openAll} onChange={(v) => onChange({ ...progress, settings: { ...s, openAll: v } })} label="Open everything" />
           </Row>
+          {fastTrack && (
+            <Row>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-ink">Fast track</p>
+                <p className="text-sm text-ink-3">Your own drill for desk and market talk: greeks, hedges, dealer gamma, vol, decay and order flow, at speed. Only this account sees it.</p>
+              </div>
+              <Button variant="secondary" onClick={fastTrack}>
+                Open
+              </Button>
+            </Row>
+          )}
         </Group>
       )}
 
