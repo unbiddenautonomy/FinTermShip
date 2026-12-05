@@ -158,8 +158,8 @@ export function FastTrack({ progress, today, onProgress, onBack, onLookUp }: Pro
           <p className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-3">{scopeName(stage.scope)} · round over</p>
           <div className="mt-3 grid grid-cols-3 gap-3">
             <Stat label="Right" value={`${right}/${stage.first.length}`} />
-            <Stat label="Right and quick" value={`${quick}`} tone="text-good-ink" />
-            <Stat label="A question" value={`${secs.toFixed(1)}s`} />
+            <Stat label="Quick too" value={`${quick}`} tone="text-good-ink" />
+            <Stat label="Each took" value={`${secs.toFixed(1)}s`} />
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button onClick={() => start(stage.scope)}>{stage.scope === 'gap' ? 'Check again' : 'Another round'}</Button>
@@ -365,14 +365,14 @@ function Gaps({ decks, deckOf, first, onBrief, onDrill }: { decks: FastDeck[]; d
           return (
             <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
               <span className={`w-12 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-bold uppercase ${tone}`}>{verdict}</span>
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-40">
                 <span className="block font-extrabold text-ink">{d.name}</span>
                 <span className="block font-mono text-xs font-bold text-ink-3">
                   {right}/{asked} right · {quick} quick
                 </span>
               </span>
               {verdict !== 'Solid' && (
-                <span className="flex gap-2">
+                <span className="flex w-full gap-2 pl-[3.75rem] sm:w-auto sm:pl-0">
                   {d.brief.length > 0 && (
                     <button type="button" onClick={() => onBrief(d)} className="rounded-xl border border-line px-3 py-1.5 text-sm font-extrabold text-ink-2 transition hover:bg-sunken hover:text-ink">
                       Brief
