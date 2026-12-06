@@ -36,6 +36,7 @@ const built = (() => {
     group: d.group,
     name: d.name,
     blurb: d.blurb,
+    ...(d.checked ? { checked: d.checked } : {}),
     brief: d.brief.map((b) => ({ t: b.t, line: b.line, ...(b.g && names.has(b.g) ? { name: names.get(b.g)! } : {}) })),
     items: d.items.map((i) => ({ ...i, kind: i.kind as FastKind })),
   }));

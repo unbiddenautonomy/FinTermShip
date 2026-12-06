@@ -1464,7 +1464,7 @@
       "term": "GIFT Nifty",
       "unit": "m5",
       "short": "Nifty futures traded at GIFT City almost all day",
-      "definition": "Nifty 50 futures traded in dollars on NSE International Exchange at GIFT City, Gandhinagar, for nearly 21 hours a day. They replaced SGX Nifty in 2023. Because they trade before the Indian open, traders use them as the early read on where Nifty will open.",
+      "definition": "Nifty 50 futures traded in dollars on NSE International Exchange at GIFT City, Gandhinagar, almost round the clock (about 23.5 hours a day since November 2026). They replaced SGX Nifty in 2023. Because they trade before the Indian open, traders use them as the early read on where Nifty will open.",
       "examples": [
         "GIFT Nifty is down 150 points, so expect a gap-down open.",
         "US markets fell overnight and GIFT Nifty followed.",

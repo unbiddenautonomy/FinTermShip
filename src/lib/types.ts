@@ -227,6 +227,8 @@ export interface Progress {
   modes?: import('./modes/knowledge').ModeRecords;
   /** The admin's fast track: each item's record, by item id (src/lib/fasttrack.ts). Never part of the shared KPIs. */
   fast?: import('./fasttrack').FastRecord;
+  /** The fast track's last gap check, flagged questions and answers a day (src/lib/fasttrack.ts). */
+  fastLog?: import('./fasttrack').FastLog;
   /** The easy-terms quiz: terms missed in it so far, and the day it was finished or skipped. */
   easyQuiz?: EasyQuiz;
   /** When progress was last reset or replaced from a backup (ms). Sync keeps the newest start over the merge. */

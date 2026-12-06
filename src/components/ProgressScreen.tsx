@@ -9,6 +9,8 @@ import { weakSpots } from '../lib/weak';
 import { Check } from './icons';
 import { answerSources } from '../lib/modes/knowledge';
 import { MODE_INFO } from './modes/ModeBar';
+import { useModeAccess } from './modes/modeAccess';
+import { DAILY_TARGET, FLUENT_BOX } from '../lib/fasttrack';
 import { Card, SectionTitle } from './ui';
 
 const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v * 100)}%`);
@@ -26,6 +28,9 @@ export function ProgressScreen({ progress, today, onWeak }: { progress: Progress
   const tests = Object.entries(progress.tests ?? {});
   const areaName = new Map(categories.map((c) => [c.id, c.name]));
   const [allBests, setAllBests] = useState(false);
+  // The admin's fast track, from its own record: it never feeds the numbers above.
+  const { fastTrack } = useModeAccess();
+  const fast = Object.values(progress.fast ?? {});
 
   return (
     <div className="mx-auto max-w-xl space-y-6 px-4 pb-32 pt-5 lg:max-w-5xl lg:px-8 lg:pb-12 lg:pt-8">
@@ -117,6 +122,21 @@ export function ProgressScreen({ progress, today, onWeak }: { progress: Progress
         </section>
       </div>
 
+      {fastTrack && (
+        <section>
+          <SectionTitle aside="admin only">Fast track</SectionTitle>
+          <Card className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <FastStat label="Fluent" value={fast.filter((f) => f.b >= FLUENT_BOX).length} />
+            <FastStat label="Met" value={fast.length} />
+            <FastStat label="Due now" value={fast.filter((f) => f.due <= today).length} />
+            <FastStat label="Today" value={`${progress.fastLog?.days?.[today] ?? 0}/${DAILY_TARGET}`} />
+            <button type="button" onClick={fastTrack} className="ml-auto text-sm font-extrabold text-brand-ink">
+              Open the fast track →
+            </button>
+          </Card>
+        </section>
+      )}
+
       <section>
         <SectionTitle aside={<Legend />}>By area</SectionTitle>
         <Card>
@@ -187,6 +207,15 @@ function Tile({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-2xl border border-line bg-surface px-3 py-3 shadow-card">
       <p className="num text-2xl font-extrabold text-ink">{value}</p>
+      <p className="text-xs font-bold text-ink-3">{label}</p>
+    </div>
+  );
+}
+
+function FastStat({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div>
+      <p className="num text-xl font-extrabold text-ink">{value}</p>
       <p className="text-xs font-bold text-ink-3">{label}</p>
     </div>
   );

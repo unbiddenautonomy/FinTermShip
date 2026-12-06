@@ -2,7 +2,31 @@ import { describe, expect, it } from 'vitest';
 import data from '../data/fasttrack.json';
 import { fastTrack, TALK_AREAS } from '../../worker/fasttrack';
 import { addDays } from './dates';
-import { answerFast, BOX_DAYS, fastCounts, fastMs, FLUENT_BOX, GAP_PER_DECK, mergeFast, pickFast, pickGapCheck, ROUND_SIZE, TOP_BOX, type FastItem, type FastRecord } from './fasttrack';
+import {
+  answerFast,
+  asksRecall,
+  BOX_DAYS,
+  fastCounts,
+  fastMs,
+  flagFast,
+  flaggedIds,
+  FLUENT_BOX,
+  GAP_PER_DECK,
+  mergeFast,
+  mergeFastLog,
+  nextDeck,
+  noteAnswer,
+  pickFast,
+  pickGapCheck,
+  pickMixed,
+  rankGap,
+  RECALL_BOX,
+  ROUND_SIZE,
+  TOP_BOX,
+  type FastItem,
+  type FastLog,
+  type FastRecord,
+} from './fasttrack';
 import { seededRng } from './questions';
 import { mergeProgress } from './sync';
 import { newProgress } from './scheduler';
@@ -14,13 +38,50 @@ const snap: FastItem = { id: 'a', kind: 'snap', q: 'Up or down?', options: ['Up'
 const items: FastItem[] = Array.from({ length: 40 }, (_, i) => ({ ...snap, id: `i${i}` }));
 
 describe('fast track: what an answer does', () => {
-  it('moves a right and quick answer up a box, further out each time', () => {
+  it('moves a right and quick answer up a box, further out each time it comes due', () => {
     let rec: FastRecord = {};
+    let day = today;
     for (let b = 1; b <= TOP_BOX + 1; b++) {
-      rec = answerFast(rec, snap, true, 1500, today, b);
+      rec = answerFast(rec, snap, true, 1500, day, b);
       const box = Math.min(b, TOP_BOX);
-      expect(rec.a).toMatchObject({ b: box, due: addDays(today, BOX_DAYS[box]), n: b, miss: 0 });
+      expect(rec.a).toMatchObject({ b: box, due: addDays(day, BOX_DAYS[box]), n: b, miss: 0 });
+      day = rec.a.due;
     }
+  });
+
+  it('gives no credit for a right answer before the question is due, but still counts a miss', () => {
+    const held = { a: { b: 1, due: addDays(today, 1), at: 0, n: 1, miss: 0 } };
+    // Asked again the same day: practice. The box and the day it is due stay as they were.
+    expect(answerFast(held, snap, true, 500, today, 9).a).toEqual({ b: 1, due: addDays(today, 1), at: 9, n: 2, miss: 0 });
+    expect(answerFast(held, snap, false, 500, today, 9).a).toEqual({ b: 0, due: today, at: 9, n: 2, miss: 1 });
+    // So a deck drilled five times in one sitting gets no further than box 1.
+    let rec: FastRecord = {};
+    for (let i = 0; i < 5; i++) rec = answerFast(rec, snap, true, 500, today, i);
+    expect(rec.a.b).toBe(1);
+  });
+
+  it('asks from memory, with no options, before a question can be fluent', () => {
+    expect(RECALL_BOX).toBeLessThan(FLUENT_BOX);
+    const at = (b: number) => ({ b, due: today, at: 0, n: b, miss: 0 });
+    expect(asksRecall(snap, undefined)).toBe(false);
+    expect(asksRecall(snap, at(RECALL_BOX - 1))).toBe(false);
+    expect(asksRecall(snap, at(RECALL_BOX))).toBe(true);
+    // A misuse item is nothing without its four lines.
+    expect(asksRecall({ kind: 'misuse' }, at(TOP_BOX))).toBe(false);
+  });
+
+  it('allows reading time the first time, and time to work out a sum', () => {
+    const decode: FastItem = { id: 'd', kind: 'decode', q: 'We are short gamma and collecting theta.', options: Array.from({ length: 4 }, (_, i) => `Option ${i} runs to about fifteen words so that reading all four of them takes a while to do`), why: 'Because it is so.' };
+    expect(fastMs(decode)).toBe(10000);
+    expect(fastMs(decode, { seen: false })).toBeGreaterThan(15000);
+    expect(fastMs(decode, { seen: false })).toBeLessThanOrEqual(25000);
+    expect(fastMs(snap, { seen: false })).toBeGreaterThan(fastMs(snap));
+    expect(fastMs({ ...decode, kind: 'sum' })).toBeGreaterThan(fastMs(decode));
+    // From memory there is only the line to read.
+    expect(fastMs(decode, { recall: true })).toBeLessThan(fastMs(decode, { seen: false }));
+    // A slow first answer to four lines is not marked slow for the reading.
+    expect(answerFast({}, decode, true, 14000, today, 1).d.b).toBe(1);
+    expect(answerFast({}, decode, true, 14000, today, 1).d.due).toBe(addDays(today, BOX_DAYS[1]));
   });
 
   it('holds a right but slow answer where it is, due tomorrow', () => {
@@ -36,7 +97,7 @@ describe('fast track: what an answer does', () => {
   });
 
   it('gives a two-way call less time than four lines to read', () => {
-    expect(fastMs({ kind: 'snap' })).toBeLessThan(fastMs({ kind: 'decode' }));
+    expect(fastMs(snap)).toBeLessThan(fastMs({ ...snap, kind: 'decode' }));
   });
 
   it('counts fluent, met and due', () => {
@@ -75,6 +136,32 @@ describe('fast track: which items a round asks', () => {
   });
 });
 
+describe('fast track: a mixed round', () => {
+  const decks = [0, 1, 2, 3].map((d) => ({ items: items.slice(d * 10, d * 10 + 10) }));
+
+  it('takes new questions from the next deck in order, not from any deck', () => {
+    const rec: FastRecord = {};
+    // Deck 0 is all met and not due; deck 1 has four left unmet.
+    for (const i of decks[0].items) rec[i.id] = { b: 2, due: addDays(today, 3), at: 0, n: 2, miss: 0 };
+    for (const i of decks[1].items.slice(0, 6)) rec[i.id] = { b: 1, due: addDays(today, 1), at: 0, n: 1, miss: 0 };
+    const round = pickMixed(decks, rec, today, seededRng(4));
+    expect(round).toHaveLength(ROUND_SIZE);
+    const fresh = round.filter((i) => !rec[i.id]);
+    // The four left in deck 1, all ten of deck 2, and only then one from deck 3.
+    for (const i of decks[1].items.slice(6)) expect(fresh).toContain(i);
+    for (const i of decks[2].items) expect(fresh).toContain(i);
+    expect(fresh.filter((i) => decks[3].items.includes(i))).toHaveLength(1);
+    expect(nextDeck(decks, rec)).toBe(decks[1]);
+  });
+
+  it('asks what is due first, from whichever deck', () => {
+    const rec: FastRecord = {};
+    for (const d of decks) rec[d.items[9].id] = { b: 1, due: today, at: 0, n: 1, miss: 0 };
+    const round = pickMixed(decks, rec, today, seededRng(2));
+    for (const d of decks) expect(round).toContain(d.items[9]);
+  });
+});
+
 describe('fast track: the gap check', () => {
   const decks = [0, 1, 2].map((d) => ({ items: items.slice(d * 10, d * 10 + 10) }));
 
@@ -109,12 +196,49 @@ describe('fast track: sync', () => {
   });
 });
 
+describe('fast track: the log', () => {
+  it('counts the day’s answers and drops days older than two weeks', () => {
+    let log: FastLog | undefined;
+    log = noteAnswer(log, addDays(today, -20));
+    log = noteAnswer(log, today);
+    log = noteAnswer(log, today);
+    expect(log.days).toEqual({ [today]: 2 });
+  });
+
+  it('lists what is flagged, latest first, and forgets a flag taken off', () => {
+    let log = flagFast(undefined, 'x', true, 1);
+    log = flagFast(log, 'y', true, 2);
+    expect(flaggedIds(log)).toEqual(['y', 'x']);
+    expect(flaggedIds(flagFast(log, 'y', false, 3))).toEqual(['x']);
+  });
+
+  it('ranks a gap check weakest first', () => {
+    const rows = [
+      { deck: 'solid', asked: 2, right: 2, quick: 2 },
+      { deck: 'slow', asked: 2, right: 2, quick: 0 },
+      { deck: 'gap', asked: 2, right: 0, quick: 0 },
+      { deck: 'skipped', asked: 0, right: 0, quick: 0 },
+    ];
+    expect(rankGap(rows).map((r) => r.deck)).toEqual(['gap', 'slow', 'solid']);
+  });
+
+  it('merges two devices: the later gap check, each flag’s later state, each day’s higher count', () => {
+    const a: FastLog = { gap: { at: 5, rows: [] }, flags: { x: { on: true, at: 1 }, y: { on: true, at: 9 } }, days: { [today]: 12 } };
+    const b: FastLog = { gap: { at: 8, rows: [{ deck: 'd', asked: 2, right: 1, quick: 1 }] }, flags: { x: { on: false, at: 4 }, y: { on: false, at: 2 } }, days: { [today]: 7, [addDays(today, -1)]: 30 } };
+    const want: FastLog = { gap: b.gap, flags: { x: { on: false, at: 4 }, y: { on: true, at: 9 } }, days: { [today]: 12, [addDays(today, -1)]: 30 } };
+    expect(mergeFastLog(a, b)).toEqual(want);
+    expect(mergeFastLog(b, a)).toEqual(want);
+    expect(mergeProgress({ ...newProgress(), fastLog: a }, { ...newProgress(), fastLog: b }).fastLog).toEqual(want);
+    expect(mergeProgress(newProgress(), newProgress())).not.toHaveProperty('fastLog');
+  });
+});
+
 describe('fast track: the decks', () => {
   const decks = fastTrack().decks;
   const all = decks.flatMap((d) => d.items);
 
   it('has every deck with a brief and enough to drill', () => {
-    expect(data.decks.length).toBeGreaterThanOrEqual(17);
+    expect(data.decks.length).toBeGreaterThanOrEqual(25);
     // Listed under their group, each group in one run.
     const groups = decks.map((d) => d.group);
     expect(groups.filter((g, i) => g !== groups[i - 1]).length).toBe(new Set(groups).size);
@@ -136,9 +260,23 @@ describe('fast track: the decks', () => {
     }
   });
 
+  it('dates the decks whose facts go out of date', () => {
+    const dated = (data.decks as { id: string; checked?: string }[]).filter((d) => d.checked);
+    expect(dated.map((d) => d.id)).toEqual(expect.arrayContaining(['india', 'morning', 'calendar', 'players', 'sums']));
+    for (const d of dated) expect(d.checked, d.id).toMatch(/^20\d\d-\d\d-\d\d$/);
+    expect(decks.find((d) => d.id === 'india')?.checked).toBe(dated.find((d) => d.id === 'india')?.checked);
+  });
+
+  it('asks more than it lets you guess: under half the questions are two-way calls', () => {
+    const raw = data.decks.flatMap((d) => d.items);
+    expect(raw.filter((i) => i.kind === 'snap').length / raw.length).toBeLessThan(0.5);
+    // Every sum offers numbers.
+    for (const i of raw.filter((x) => x.kind === 'sum')) for (const o of i.options) expect(o, i.id).toMatch(/\d/);
+  });
+
   it('does not give the right answer away by its length', () => {
     for (const i of data.decks.flatMap((d) => d.items)) {
-      if (i.kind === 'snap') continue;
+      if (i.kind === 'snap' || i.kind === 'sum') continue;
       const [right, ...wrong] = i.options.map((o) => o.length);
       expect(right, i.id).toBeLessThanOrEqual(Math.max(...wrong) * 1.5);
     }

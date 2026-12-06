@@ -55,6 +55,7 @@ What Nachi decided in the project chat (4 to 23 November 2026). These are settle
 - Term Lines: calmer list overview, folded network map, metallic rails (PR 86). Three-letter area codes removed everywhere (PR 85).
 - Back during a lesson leaves without an "are you sure" prompt; answers are kept, the round bonus is lost.
 - Fast track (5 December 2026): an admin-only drill for desk and market talk, apart from the six modes. Its decks go to the admin with their answers and are marked in the page, so it stays instant; that is fine because only the admin gets them (`GET /api/admin/fasttrack` answers 403 to everyone else, and the bundle check covers its texts). Speed counts here even though the 10-second rule stays dropped for learners. Its record is kept apart from the shared KPIs.
+- Fast track, after its review (6 December 2026): picking from options only shows recognition, so options take a question two boxes and no further; from there it is asked from memory and self-marked, and that is the only way to fluent. A right answer before a question is due earns nothing, so a deck can't be crammed to fluent in one sitting. GEX is taught as a model built for the US: for the Nifty the walls are read through the option writers, and who is short is checked in the participant-wise open interest. Decks with rules, rates or timings carry the day they were checked, and are marked for a recheck after 180 days.
 
 ## Working rules
 
