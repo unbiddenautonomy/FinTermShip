@@ -33,6 +33,8 @@ import { ModeAccessContext, OwnProgressContext } from './components/modes/modeAc
 import { MODE_INFO, ModeBar } from './components/modes/ModeBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { placeAt, type Place, type Screen, type Tab } from './components/route';
+import { clearLesson, savedLesson, type SavedLesson } from './lib/resume';
+import { ensureCards } from './lib/cards';
 import { useHistory } from './components/useHistory';
 import type { GameId, Progress } from './lib/types';
 
@@ -259,6 +261,30 @@ export default function App() {
    * this device's own record is empty and knows nothing of what they chose. Only at the bare
    * root: any other address names its own screen, and once the learner has moved it is too late.
    */
+  /**
+   * A lesson has no address to come back to, so a reload used to end it. What the tab kept is read
+   * here instead (src/lib/resume.ts): the cards came with the deal, so they are asked for again
+   * before the lesson shows. Only a reload of the lesson's own address resumes one.
+   */
+  const openedAt = useRef(window.location.pathname);
+  const [resumed, setResumed] = useState<{ seed: number; saved: SavedLesson } | null>(null);
+  const triedResume = useRef(false);
+  useEffect(() => {
+    if (triedResume.current || !progress || !synced) return;
+    triedResume.current = true;
+    if (openedAt.current !== '/lesson') return;
+    const saved = savedLesson(account.kind === 'in' ? account.me.email : '', today);
+    if (!saved) return clearLesson();
+    const ids = [...new Set(saved.items.flatMap((i) => ('termIds' in i.q ? i.q.termIds : 'termId' in i.q ? [i.q.termId] : [])))];
+    const seed = Date.now() % 2_147_483_647;
+    void ensureCards(ids).then(() => {
+      setResumed({ seed, saved });
+      setScreen({ name: 'lesson', plan: saved.plan, seed, mode: saved.mode });
+    });
+    // Once, as the app opens, with the account and the day it opened on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress, synced, account]);
+
   const landed = useRef(false);
   useEffect(() => {
     if (landed.current || !progress || !synced) return;
@@ -441,8 +467,14 @@ export default function App() {
           today={today}
           onProgress={update}
           onFinish={(summary) => setScreen({ name: 'results', summary })}
-          onQuit={back}
+          onQuit={() => {
+            // Left on purpose: there is nothing to come back to.
+            clearLesson();
+            back();
+          }}
           mode={screen.mode}
+          resume={resumed?.seed === screen.seed ? resumed.saved : null}
+          who={account.kind === 'in' ? account.me.email : ''}
         />
       );
     case 'lines':

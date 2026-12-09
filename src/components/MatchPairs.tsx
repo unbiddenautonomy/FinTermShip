@@ -19,6 +19,8 @@ export function MatchPairs({ termIds, right, check, onDone }: Props) {
   /** The pair just matched: it glows green and swells for a moment before it greys out. */
   const [hit, setHit] = useState<{ l: number; r: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The pair the server is checking: the meaning shows as chosen meanwhile, so the tap is seen to land. */
+  const [waiting, setWaiting] = useState<{ l: number; r: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mistakes = useRef<Record<string, number>>({});
   const doneRef = useRef(false);
@@ -42,6 +44,7 @@ export function MatchPairs({ termIds, right, check, onDone }: Props) {
     if (left === null || taken.has(r) || busy) return;
     const l = left;
     setBusy(true);
+    setWaiting({ l, r });
     setError(null);
     try {
       if (await check(l, r)) {
@@ -59,6 +62,7 @@ export function MatchPairs({ termIds, right, check, onDone }: Props) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Try again in a moment.');
     } finally {
       setBusy(false);
+      setWaiting(null);
     }
   };
 
@@ -86,7 +90,7 @@ export function MatchPairs({ termIds, right, check, onDone }: Props) {
         <div className="space-y-3">
           {right.map((text, r) => {
             const done = taken.has(r);
-            const style = hit?.r === r ? glow : done ? ok : flash?.r === r ? bad : idle;
+            const style = hit?.r === r ? glow : done ? ok : flash?.r === r ? bad : waiting?.r === r ? sel : idle;
             return (
               <button key={r} type="button" disabled={done || left === null || busy} onClick={() => void pickRight(r)} className={`${base} ${style} font-semibold`}>
                 {text}

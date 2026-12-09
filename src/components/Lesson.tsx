@@ -11,6 +11,7 @@ import { speak } from '../lib/speech';
 import type { Progress, TalkFormat, Term } from '../lib/types';
 import { Calculator, ChatIcon, Check, Cross, Flame, Pairs, Quote, Scale, Speaker, Sparkle, Target } from './icons';
 import { MatchPairs } from './MatchPairs';
+import { clearLesson, LESSON_VERSION, saveLesson, type SavedLesson } from '../lib/resume';
 import { Bar, Button, ConfirmDialog, Pill, SpeakButton, TermDetails, type Tone } from './ui';
 
 export interface LessonSummary {
@@ -53,6 +54,10 @@ interface Props {
   onQuit: () => void;
   /** Set when a mode other than Path runs the lesson, so its answers and session are tallied for that mode. */
   mode?: Exclude<ModeId, 'path'>;
+  /** Where this tab had got to in this lesson, when it is being picked up after a reload. */
+  resume?: SavedLesson | null;
+  /** The account the lesson belongs to, stored with it so a reload never lands in someone else's. */
+  who: string;
 }
 
 type Item = { q: DealtQuestion; retry: boolean };
@@ -76,19 +81,19 @@ const TALK_LABELS: Record<TalkFormat, { text: string; tone: Tone; icon: ReactNod
   misuse: { text: 'Spot the misuse', tone: 'amber', icon: <Target className="h-3.5 w-3.5" /> },
 };
 
-export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mode }: Props) {
-  const [items, setItems] = useState<Item[]>(() => plan.questions.map((q) => ({ q, retry: false })));
-  const [index, setIndex] = useState(0);
+export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mode, resume, who }: Props) {
+  const [items, setItems] = useState<Item[]>(() => resume?.items ?? plan.questions.map((q) => ({ q, retry: false })));
+  const [index, setIndex] = useState(resume?.index ?? 0);
   const [picked, setPicked] = useState<number | null>(null);
   /** The server's mark of the pick: the right option and the reason. */
   const [marked, setMarked] = useState<Marked | null>(null);
   const [marking, setMarking] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
-  const [stats, setStats] = useState({ firstTryCorrect: 0, firstTryTotal: 0, reviewsCorrect: 0, run: 0, bestRun: 0 });
-  const [missed, setMissed] = useState<string[]>([]);
+  const [stats, setStats] = useState(resume?.stats ?? { firstTryCorrect: 0, firstTryTotal: 0, reviewsCorrect: 0, run: 0, bestRun: 0 });
+  const [missed, setMissed] = useState<string[]>(resume?.missed ?? []);
   const [confirmQuit, setConfirmQuit] = useState(false);
   /** Area tests: terms answered right, scored at the end. */
-  const testRight = useRef(new Set<string>());
+  const testRight = useRef(new Set<string>(resume?.right ?? []));
   const isTest = plan.kind === 'test';
   const progressRef = useRef(progress);
   progressRef.current = progress;
@@ -97,6 +102,14 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
   const item = items[index];
   const q = item?.q;
 
+  /**
+   * The tab's copy of where the learner is, so a reload picks the lesson up rather than ending it
+   * (src/lib/resume.ts). Saved as the position changes; cleared when the lesson ends.
+   */
+  useEffect(() => {
+    saveLesson({ v: LESSON_VERSION, plan, items, index, stats, missed, right: [...testRight.current], mode, day: today, who });
+  }, [plan, items, index, stats, missed, mode, today, who]);
+
   useEffect(() => {
     if (q?.kind === 'intro') onProgress(introduce(progressRef.current, q.termId, today));
     // Only when the question changes.
@@ -104,6 +117,7 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
   }, [index]);
 
   const finish = useCallback(() => {
+    clearLesson();
     let p = progressRef.current;
     for (const id of plan.newIds) p = graduate(p, id, today);
     let test: LessonSummary['test'];
