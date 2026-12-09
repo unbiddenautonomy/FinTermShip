@@ -22,14 +22,20 @@ export function MatchPairs({ termIds, right, check, onDone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const mistakes = useRef<Record<string, number>>({});
   const doneRef = useRef(false);
+  /**
+   * Held in a ref, not a dependency. The round ends on a short delay, so the last pair can be seen
+   * to land; if this effect ran again in that moment it would clear the timer and, with the round
+   * already marked done, never set another, leaving the lesson with nowhere to go.
+   */
+  const finish = useRef(onDone);
+  finish.current = onDone;
 
   useEffect(() => {
-    if (matched.size === termIds.length && !doneRef.current) {
-      doneRef.current = true;
-      const t = setTimeout(() => onDone(mistakes.current), 450);
-      return () => clearTimeout(t);
-    }
-  }, [matched, termIds.length, onDone]);
+    if (matched.size !== termIds.length || doneRef.current) return;
+    doneRef.current = true;
+    const t = setTimeout(() => finish.current(mistakes.current), 450);
+    return () => clearTimeout(t);
+  }, [matched, termIds.length]);
 
   const taken = new Set(matched.values());
   const pickRight = async (r: number) => {

@@ -104,12 +104,28 @@ const Finnections = lazy(LOADERS.Finnections);
 const FastTrack = lazy(LOADERS.FastTrack);
 
 /**
- * Screens whose files carry content (the career map, the Guide's replies) or that ask the server
- * as they open load only when the learner opens them. The rest is code, fetched ahead while Home shows.
+ * The fast track is the admin's own screen and the largest file here, so it loads only when it is
+ * opened. Everything else is fetched ahead while Home shows, because a screen whose file isn't in
+ * yet waits a whole round trip on the first tap, which on a slow connection is most of a second.
  */
-const ON_OPEN = new Set<keyof typeof LOADERS>(['Careers', 'Guide', 'CallIt', 'Exchange', 'TermLines', 'HeadlineDesk', 'Finnections', 'FastTrack']);
+const ON_OPEN = new Set<keyof typeof LOADERS>(['FastTrack']);
+/**
+ * Fetched after the rest: the modes and the two screens that carry content. They are the screens a
+ * learner switches to, so they are worth having in, but not ahead of Home's own.
+ */
+const LAST = new Set<keyof typeof LOADERS>(['Careers', 'Guide', 'CallIt', 'Exchange', 'TermLines', 'HeadlineDesk', 'Finnections']);
+const idle = (run: () => void, timeout: number) => (window.requestIdleCallback ? window.requestIdleCallback(run, { timeout }) : window.setTimeout(run, timeout));
 function prefetchScreens() {
-  for (const [name, load] of Object.entries(LOADERS)) if (!ON_OPEN.has(name as keyof typeof LOADERS)) void load().catch(() => undefined);
+  const last: (() => Promise<unknown>)[] = [];
+  for (const [name, load] of Object.entries(LOADERS)) {
+    const key = name as keyof typeof LOADERS;
+    if (ON_OPEN.has(key)) continue;
+    if (LAST.has(key)) last.push(load);
+    else void load().catch(() => undefined);
+  }
+  idle(() => {
+    for (const load of last) void load().catch(() => undefined);
+  }, 4000);
 }
 
 function Spinner() {
@@ -292,8 +308,7 @@ export default function App() {
   // Once Home is showing, fetch the other screens while the learner reads it.
   useEffect(() => {
     if (!progress) return;
-    if (window.requestIdleCallback) window.requestIdleCallback(prefetchScreens, { timeout: 2000 });
-    else window.setTimeout(prefetchScreens, 1200);
+    idle(prefetchScreens, 2000);
   }, [progress]);
 
   // Keyboard: 1 to 9 answer and Enter goes on, in games, cases and mocks; "/" searches the glossary.

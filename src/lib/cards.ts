@@ -32,17 +32,25 @@ interface CardsReply {
   reason?: string;
 }
 
+/** As in roundApi: a request that never answers must not leave the screen waiting for ever. */
+const WAIT_MS = 15_000;
+
 async function call(method: 'POST', path: string, body?: unknown): Promise<CardsReply> {
   let res: Response;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), WAIT_MS);
   try {
     res = await fetch(`/api/${path}`, {
       method,
       credentials: 'same-origin',
       headers: body === undefined ? {} : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: stop.signal,
     });
   } catch {
-    throw new CardsError(0, 'You seem to be offline. Try again when you are back online.');
+    throw new CardsError(0, stop.signal.aborted ? 'The server took too long to answer. Check your connection and try again.' : 'You seem to be offline. Try again when you are back online.');
+  } finally {
+    clearTimeout(timer);
   }
   if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new CardsError(503, 'The term cards are not available here.');
   const data = (await res.json()) as CardsReply & { error?: string };
