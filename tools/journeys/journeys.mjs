@@ -25,9 +25,9 @@ const text = (page) =>
 /** Every button on the screen, by name: what a failing check should report. */
 const buttons = (page) =>
   page
-    .locator('main button')
+    .locator('button:visible, a[href]:visible')
     .allInnerTexts()
-    .then((t) => t.map((s) => s.replace(/\s+/g, ' ').trim()).join(' | '))
+    .then((t) => t.map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 300))
     .catch(() => '');
 
 /**
@@ -83,6 +83,44 @@ async function answerOne(page, wait) {
   await opts.first().click().catch(() => undefined);
   await sleep(wait);
   return true;
+}
+
+/** Every address a learner can open, and the mock round and fast track that have their own. */
+const SCREENS = ['/', '/progress', '/guide', '/glossary', '/settings', '/careers', '/lines', '/callit', '/exchange', '/headline', '/finnections'];
+const DEALT_SCREENS = ['/mock/Mental%20maths', '/fasttrack'];
+
+/**
+ * What a screen deals or marks once it is open. Blocking these is a learner whose connection goes
+ * bad while they are in the app. Signing in, the learner's own record and the term cards are left
+ * alone: without cards the app has nothing at all to show and puts up its own gate, which is a
+ * different fault and has its own check below.
+ */
+const CONTENT = ['round', 'modes', 'callit', 'session', 'mark', 'sums', 'practice', 'search', 'guide', 'unlock'];
+const breakTheServer = (page) => Promise.all(CONTENT.map((r) => page.route(`**/api/${r}`, (route) => route.abort())));
+
+/**
+ * Try every control that ought to take the learner off this screen, until one does. Visible only,
+ * because the laptop sidebar and the phone tab bar are both in the page and only one of them is on
+ * the screen: a control the learner cannot see is no way out. A tab already marked as the page is
+ * skipped, since the Learn tab on a mode screen is that mode and stays there by design.
+ *
+ * Resolves to the name of the control that worked, or null: null is a dead end, whatever else is
+ * on the screen.
+ */
+async function leaveScreen(page) {
+  const was = await path(page);
+  const named = /^(←\s*Back|Back|Done|Leave|Quit|Home|Switch)$/i;
+  const own = await page.getByLabel(/^Leave /).locator('visible=true').all();
+  const back = await page.getByRole('button', { name: named }).locator('visible=true').all();
+  const tabs = await page.locator('nav[aria-label="Main"] button:visible:not([aria-current="page"])').all();
+  for (const c of [...own, ...back, ...tabs]) {
+    if (!(await c.isEnabled().catch(() => false))) continue;
+    const what = (await c.getAttribute('aria-label')) || (await c.innerText().catch(() => '')) || 'a control';
+    await c.click({ timeout: 4000 }).catch(() => undefined);
+    await sleep(1200);
+    if ((await path(page)) !== was) return what.replace(/\s+/g, ' ').trim();
+  }
+  return null;
 }
 
 export function journeys({ base, open, slow }) {
@@ -197,6 +235,75 @@ export function journeys({ base, open, slow }) {
         }
         await sleep(3000);
         check('the lesson moved on from it', !(await atMatch()));
+      },
+    },
+    {
+      name: 'every screen has a way out, even when nothing it fetches arrives',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        await breakTheServer(page);
+        for (const p of [...SCREENS, ...DEALT_SCREENS]) {
+          await page.goto(base + p, { waitUntil: 'domcontentloaded' });
+          await sleep(3000);
+          const something = (await buttons(page)).length > 0;
+          check(`${p} shows something`, something, something ? '' : 'the screen is blank');
+          // Home is where a way out leads, so there is nothing to leave.
+          if (p === '/') continue;
+          const out = await leaveScreen(page);
+          check(`${p} can be left`, !!out, out ? `by ${out}` : `nothing led away: ${await buttons(page)}`);
+        }
+      },
+    },
+    {
+      name: 'an app that cannot fetch its terms says so, with a way to try again',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        // The names of the terms, which the app asks for before it shows anything at all.
+        await page.route('**/api/terms', (route) => route.abort());
+        await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+        await sleep(3000);
+        const said = (await text(page)) || (await page.locator('body').innerText().catch(() => ''));
+        check('the learner is told', /didn.t load|offline|went wrong/i.test(said), said.slice(0, 120));
+        const again = page.getByRole('button', { name: /try again|sign in/i }).first();
+        check('and can try again', (await again.count()) > 0 && (await again.isEnabled().catch(() => false)));
+      },
+    },
+    {
+      name: 'a lesson whose cards cannot be fetched again is kept, not opened empty',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        await startLesson(page);
+        check('a lesson is open', await answerOne(page, 1500));
+        // A lesson's cards come with the deal, so picking it up again has to ask for them.
+        await page.route('**/api/cards', (route) => route.abort());
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await sleep(5000);
+        const said = await buttons(page);
+        check('the learner is not left in an empty lesson', (await path(page)) !== '/lesson', `still /lesson: ${said}`);
+        check('and is told why', /still here|connection|offline/i.test(await page.locator('body').innerText().catch(() => '')));
+      },
+    },
+    {
+      name: 'a lesson can be left when the server has stopped answering',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        await startLesson(page);
+        const opts = await toQuestion(page);
+        check('a question is showing', !!opts, opts ? '' : await buttons(page));
+        if (!opts) return;
+        await breakTheServer(page);
+        await opts.first().click().catch(() => undefined);
+        await sleep(2500);
+        const out = await page.getByLabel('Leave lesson').first();
+        check('the way out is still there', await out.isEnabled().catch(() => false));
+        await out.click().catch(() => undefined);
+        await sleep(800);
+        // Leaving asks first, because a lesson left is a lesson lost. The dialog, not the header's
+        // own cross, which carries the same name.
+        const yes = page.getByRole('dialog').getByRole('button', { name: /^(Leave|Yes|End lesson)$/i }).first();
+        if (await yes.count()) await yes.click().catch(() => undefined);
+        await sleep(2000);
+        check('the learner is out of the lesson', (await path(page)) !== '/lesson', await path(page));
       },
     },
     {

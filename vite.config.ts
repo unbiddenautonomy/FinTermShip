@@ -3,7 +3,11 @@ import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: './',
+  // Absolute, so the app's own scripts are asked for at the root wherever it is opened. Relative
+  // asset paths break any address with more than one segment, such as a mock round
+  // (/mock/Mental%20maths): the browser would ask for /mock/assets/…, the single-page fallback
+  // would answer with index.html, and the page would stay blank.
+  base: '/',
   plugins: [react()],
   test: {
     // Every term card loaded, as the server would send them to a learner who has reached them all.

@@ -277,7 +277,11 @@ export default function App() {
     if (!saved) return clearLesson();
     const ids = [...new Set(saved.items.flatMap((i) => ('termIds' in i.q ? i.q.termIds : 'termId' in i.q ? [i.q.termId] : [])))];
     const seed = Date.now() % 2_147_483_647;
-    void ensureCards(ids).then(() => {
+    void ensureCards(ids).then((failed) => {
+      // The cards came with the deal, so a resume has to ask for them again. Opening the lesson
+      // without them would give the learner questions with nothing in them, so leave it saved:
+      // the next reload picks it up once there is a connection.
+      if (failed) return setNotice('Your lesson is still here, but showing it again needs a connection. Try once you are back online.');
       setResumed({ seed, saved });
       setScreen({ name: 'lesson', plan: saved.plan, seed, mode: saved.mode });
     });

@@ -75,12 +75,17 @@ class Client {
   }
 }
 
-/** Stands in for the built app: answers with the path it was asked for. */
+/**
+ * Stands in for the built app: answers with the path it was asked for. Only /assets/ holds real
+ * files; anything else gets index.html, which is what Cloudflare's single-page fallback does.
+ */
 const fakeAssets: NonNullable<Env['ASSETS']> = {
   fetch: async (req) => {
     const path = new URL(req.url).pathname;
-    const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate';
-    return new Response(`file ${path}`, { headers: { 'cache-control': cache } });
+    const built = path.startsWith('/assets/');
+    const cache = built ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate';
+    const type = built ? 'text/javascript' : 'text/html; charset=utf-8';
+    return new Response(`file ${path}`, { headers: { 'cache-control': cache, 'content-type': type } });
   },
 };
 
@@ -305,6 +310,19 @@ describe('worker: the app is for signed-in sessions only', () => {
     await c.call('POST', '/api/logout', {});
     expect(c.jar.size).toBe(0);
     expect((await c.open('/assets/index-abc123.js')).status).toBe(401);
+  });
+
+  it('says a file it does not have is not there, rather than sending the page', async () => {
+    const c = new Client();
+    await c.call('POST', '/api/signup', { email: 'owner@example.com', password: 'longenough' });
+    // What a browser asks for when the app is opened at a two-segment address and its scripts are
+    // named relatively: the fallback would answer with index.html and the page would stay blank.
+    const js = await c.open('/mock/assets/index-abc123.js');
+    expect(js.status).toBe(404);
+    const css = await c.open('/deep/down/app.css');
+    expect(css.status).toBe(404);
+    // A page is still a page, whatever address it is at.
+    expect((await c.open('/mock/Mental%20maths')).status).toBe(200);
   });
 
   it('moves a session from before the sign-in page onto the whole site', async () => {

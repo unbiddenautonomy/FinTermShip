@@ -684,6 +684,12 @@ export async function serveApp(request: Request, env: Env, now = Date.now()): Pr
     return new Response('Sign in first.', { status: 401, headers: { 'cache-control': 'no-store' } });
   }
   const res = await env.ASSETS.fetch(request);
+  // A path with a file extension names a file, not a page. The single-page fallback answers any
+  // path it has no file for with index.html, which a browser then refuses as a script or a style
+  // sheet and shows nothing at all, with nothing to go on. Say it isn't there instead.
+  if (!wantsPage(url) && (res.headers.get('content-type') ?? '').startsWith('text/html')) {
+    return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  }
   const out = new Response(res.body, res);
   const cache = res.headers.get('cache-control');
   out.headers.set('cache-control', cache && /immutable/.test(cache) ? 'private, max-age=31536000, immutable' : 'private, no-cache');

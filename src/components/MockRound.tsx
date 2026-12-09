@@ -194,6 +194,11 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
             <Button className="w-full" onClick={() => void finish(answers)}>
               Try again
             </Button>
+            {/* A mock round has no tabs and no header here, so without this the learner whose
+                connection is down has nothing to press but Try again. */}
+            <Button variant="secondary" className="w-full" onClick={onBack}>
+              Leave the round
+            </Button>
           </>
         ) : (
           <p className="font-semibold text-ink-3">Marking your round…</p>

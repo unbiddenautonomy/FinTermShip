@@ -64,6 +64,8 @@ The full log with reasons is `docs/decisions.md`. In short: the browser gets onl
 
 Cloudflare Workers Builds is connected to the repo: a push to `main` deploys production; other branches get a preview (`npx wrangler preview`, `previews` block in `wrangler.jsonc`). Build command `npm run build`, deploy `npx wrangler deploy`. Setup steps, D1 and secrets are in the README.
 
+**Asset paths are absolute** (`base: '/'` in `vite.config.ts`). They have to be: the single-page fallback answers any unknown path with `index.html`, so a relative `./assets/…` at a two-segment address such as `/mock/Mental%20maths` asks for `/mock/assets/…`, gets the page back, and the browser shows nothing at all. The Worker now answers a path that names a file it doesn't have with a 404 rather than the page, so that failure says something if it ever comes back.
+
 **To stop docs-only pushes deploying** (dashboard only, nothing in the repo can do it): Workers & Pages → fintermship → Settings → Build → Build watch paths. Keep Include `*` and set Exclude to `docs/*`, `tools/*`, `*.md`. A push that also changes code still builds. To save more, turn off builds for non-production branches in the same Build settings, and turn them on again when a preview is needed.
 
 ## Where things are
