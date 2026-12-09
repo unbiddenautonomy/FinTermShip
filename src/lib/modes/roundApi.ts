@@ -8,6 +8,26 @@ import { packJson } from '../post';
 import type { Progress, TermStub } from '../types';
 import { setRoundStatus, type DealtBoard, type DealtHeadline, type FoundGroup, type Headline, type RoundMode, type RoundStatus } from './rounds';
 
+/**
+ * How long to wait for the server before giving up. A request that never answers used to leave the
+ * screen waiting for ever: the options stayed disabled, and only a reload got the learner out.
+ */
+const WAIT_MS = 15_000;
+
+/** A fetch that gives up after `WAIT_MS` rather than hanging, with the body read inside the deadline. */
+async function askServer(path: string, body: unknown): Promise<Response> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), WAIT_MS);
+  try {
+    const sent = await packJson(body);
+    return await fetch(`/api/${path}`, { method: 'POST', credentials: 'same-origin', headers: sent.headers, body: sent.body, signal: stop.signal });
+  } catch {
+    throw new Error(stop.signal.aborted ? 'The server took too long to answer. Check your connection and try again.' : 'You seem to be offline. Try again when you are back online.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function call<T>(path: string, body: unknown): Promise<T> {
   if (import.meta.env.DEV && (path.startsWith('round') || path === 'modes')) {
     const { dealRound, markRound, modeStatus } = await import('../../../worker/rounds');
@@ -17,13 +37,7 @@ export async function call<T>(path: string, body: unknown): Promise<T> {
     if ('error' in out) throw new Error(String(out.error));
     return out as T;
   }
-  let res: Response;
-  try {
-    const sent = await packJson(body);
-    res = await fetch(`/api/${path}`, { method: 'POST', credentials: 'same-origin', headers: sent.headers, body: sent.body });
-  } catch {
-    throw new Error('You seem to be offline. Try again when you are back online.');
-  }
+  const res = await askServer(path, body);
   const data = (await res.json().catch(() => ({}))) as T & { error?: string; terms?: TermStub[] };
   if (res.status === 401) throw new Error('Your session has ended. Reload the page to sign in again.');
   if (!res.ok) throw new Error(data.error ?? 'Something went wrong. Try again in a moment.');

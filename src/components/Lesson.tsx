@@ -11,6 +11,7 @@ import { speak } from '../lib/speech';
 import type { Progress, TalkFormat, Term } from '../lib/types';
 import { Calculator, ChatIcon, Check, Cross, Flame, Pairs, Quote, Scale, Speaker, Sparkle, Target } from './icons';
 import { MatchPairs } from './MatchPairs';
+import { clearLesson, LESSON_VERSION, saveLesson, type SavedLesson } from '../lib/resume';
 import { Bar, Button, ConfirmDialog, Pill, SpeakButton, TermDetails, type Tone } from './ui';
 
 export interface LessonSummary {
@@ -53,6 +54,10 @@ interface Props {
   onQuit: () => void;
   /** Set when a mode other than Path runs the lesson, so its answers and session are tallied for that mode. */
   mode?: Exclude<ModeId, 'path'>;
+  /** Where this tab had got to in this lesson, when it is being picked up after a reload. */
+  resume?: SavedLesson | null;
+  /** The account the lesson belongs to, stored with it so a reload never lands in someone else's. */
+  who: string;
 }
 
 type Item = { q: DealtQuestion; retry: boolean };
@@ -76,19 +81,19 @@ const TALK_LABELS: Record<TalkFormat, { text: string; tone: Tone; icon: ReactNod
   misuse: { text: 'Spot the misuse', tone: 'amber', icon: <Target className="h-3.5 w-3.5" /> },
 };
 
-export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mode }: Props) {
-  const [items, setItems] = useState<Item[]>(() => plan.questions.map((q) => ({ q, retry: false })));
-  const [index, setIndex] = useState(0);
+export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mode, resume, who }: Props) {
+  const [items, setItems] = useState<Item[]>(() => resume?.items ?? plan.questions.map((q) => ({ q, retry: false })));
+  const [index, setIndex] = useState(resume?.index ?? 0);
   const [picked, setPicked] = useState<number | null>(null);
   /** The server's mark of the pick: the right option and the reason. */
   const [marked, setMarked] = useState<Marked | null>(null);
   const [marking, setMarking] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
-  const [stats, setStats] = useState({ firstTryCorrect: 0, firstTryTotal: 0, reviewsCorrect: 0, run: 0, bestRun: 0 });
-  const [missed, setMissed] = useState<string[]>([]);
+  const [stats, setStats] = useState(resume?.stats ?? { firstTryCorrect: 0, firstTryTotal: 0, reviewsCorrect: 0, run: 0, bestRun: 0 });
+  const [missed, setMissed] = useState<string[]>(resume?.missed ?? []);
   const [confirmQuit, setConfirmQuit] = useState(false);
   /** Area tests: terms answered right, scored at the end. */
-  const testRight = useRef(new Set<string>());
+  const testRight = useRef(new Set<string>(resume?.right ?? []));
   const isTest = plan.kind === 'test';
   const progressRef = useRef(progress);
   progressRef.current = progress;
@@ -97,6 +102,14 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
   const item = items[index];
   const q = item?.q;
 
+  /**
+   * The tab's copy of where the learner is, so a reload picks the lesson up rather than ending it
+   * (src/lib/resume.ts). Saved as the position changes; cleared when the lesson ends.
+   */
+  useEffect(() => {
+    saveLesson({ v: LESSON_VERSION, plan, items, index, stats, missed, right: [...testRight.current], mode, day: today, who });
+  }, [plan, items, index, stats, missed, mode, today, who]);
+
   useEffect(() => {
     if (q?.kind === 'intro') onProgress(introduce(progressRef.current, q.termId, today));
     // Only when the question changes.
@@ -104,6 +117,7 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
   }, [index]);
 
   const finish = useCallback(() => {
+    clearLesson();
     let p = progressRef.current;
     for (const id of plan.newIds) p = graduate(p, id, today);
     let test: LessonSummary['test'];
@@ -164,21 +178,24 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
     async (choice: number) => {
       if (!q || q.kind === 'intro' || q.kind === 'match' || picked !== null || marking) return;
       if (choice < 0 || choice >= q.options.length) return;
-      // The server marks the pick: the right answer is not in the page until now.
+      // The pick shows at once, so the tap is seen to land. Which option was right is not in the
+      // page, so that waits for the server; on a slow connection the wait used to be a dead screen.
       setMarking(true);
       setMarkError(null);
+      setPicked(choice);
       let m: Marked;
       try {
         m = await markPick(q);
       } catch (e) {
         setMarkError(e instanceof Error ? e.message : 'Something went wrong. Try again in a moment.');
+        // Nothing was marked, so the question is still open: let them pick again.
+        setPicked(null);
         return;
       } finally {
         setMarking(false);
       }
       const correct = choice === m.answer;
       setMarked(m);
-      setPicked(choice);
       score(correct, item.retry, q.review);
       if (isTest) {
         // A test only scores; nothing is learned or retried until it ends.
@@ -229,14 +246,15 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
       if (picked === null) {
         if (['1', '2', '3', '4'].includes(e.key)) void answer(Number(e.key) - 1);
         else if (q.kind === 'tf' && (e.key === 't' || e.key === 'f')) void answer(q.options.indexOf(e.key === 't' ? 'True' : 'False'));
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && marked) {
+        // Only once the answer is showing: Enter while it is still being marked would skip it.
         e.preventDefault();
         next();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [q, picked, answer, next, confirmQuit]);
+  }, [q, picked, marked, answer, next, confirmQuit]);
 
   if (!q) return null;
   const term = 'termId' in q ? termById.get(q.termId) : undefined;
@@ -536,6 +554,9 @@ function Options({
   grid?: boolean;
 }) {
   const done = picked !== null;
+  // Whether the server has said which option is right. Until it has, the pick is shown as chosen
+  // and nothing else moves: the page doesn't know yet, and must not guess.
+  const marked = right !== null;
   // Numeric answers read better in a monospaced, tabular face.
   const numeric = q.kind === 'calc' && labels.every((l) => /\d/.test(l) && l.length <= 16);
   return (
@@ -543,13 +564,17 @@ function Options({
       {labels.map((opt, i) => {
         let style = 'border-line bg-surface text-ink shadow-press-line hover:bg-sunken/60 active:translate-y-[1px] active:shadow-none';
         let badge = 'border-line text-ink-3';
-        if (done && i === right) {
+        if (marked && i === right) {
           // A right pick swells with a soft ring; after a miss the right answer just turns green.
           style = `border-good bg-good-soft text-good-ink ${i === picked ? 'animate-bump-halo' : ''}`;
           badge = 'border-good bg-good text-white';
-        } else if (done && i === picked) {
+        } else if (marked && i === picked) {
           style = 'animate-shake border-bad bg-bad-soft text-bad-ink';
           badge = 'border-bad bg-bad text-white';
+        } else if (i === picked) {
+          // Chosen, while the server marks it.
+          style = 'border-sky bg-sky-soft text-sky-ink';
+          badge = 'border-sky bg-sky text-white';
         } else if (done) style = 'border-line bg-surface text-ink-3 opacity-60';
         return (
           <button
