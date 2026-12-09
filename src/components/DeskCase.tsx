@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { settleFocus } from '../lib/choose';
 import { categoryOfUnit, termName, unitById } from '../lib/content';
 import { markMessage, markPractice } from '../lib/modes/roundApi';
 import { casePassMark, passRule, recordRound } from '../lib/practice';
+import { clearRun, saveRun, savedRun } from '../lib/resume';
 import { finishLesson } from '../lib/scheduler';
 import type { CaseStep, DeskCase as Story, Progress } from '../lib/types';
 import { Briefcase, Check, Cross } from './icons';
@@ -18,29 +19,53 @@ interface Props {
   onProgress: (p: Progress) => void;
   onFinish: (summary: LessonSummary) => void;
   onQuit: () => void;
+  /** Who is on the case, so a run is never picked up by another account. */
+  who: string;
 }
 
 /** A case as dealt: the setup and each step's options, shuffled, with none marked best. */
 type Dealt = Pick<Story, 'setup' | 'facts'> & { steps: (Omit<CaseStep, 'options'> & { options: string[] })[] };
 
-export function DeskCase(props: Props) {
-  const dealt = usePractice<Dealt>('case', props.seed, props.unitId);
-  if (!dealt.round) return <PracticeWait error={dealt.error} onRetry={dealt.retry} onQuit={props.onQuit}>Getting the case…</PracticeWait>;
-  return <CaseRound {...props} story={dealt.round} />;
+/**
+ * What a reload needs to carry a case on. A case is dealt by the server and nothing is recorded
+ * until it ends, so without this a reload threw away every call the learner had made. The steps
+ * keep what the server has already said about the calls that were answered, and nothing about the
+ * ones that weren't: the page never knew those.
+ */
+interface RunState {
+  story: Dealt;
+  steps: CaseStep[];
+  index: number;
+  picks: number[];
 }
 
-function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, story }: Props & { story: Dealt }) {
+export function DeskCase(props: Props) {
+  const kept = useRef(savedRun<RunState>('case', props.who, props.today, props.unitId));
+  const resume = kept.current?.seed === props.seed ? kept.current.state : null;
+  const dealt = usePractice<Dealt>('case', props.seed, props.unitId, !resume);
+  const story = resume?.story ?? dealt.round;
+  if (!story) return <PracticeWait error={dealt.error} onRetry={dealt.retry} onQuit={props.onQuit}>Getting the case…</PracticeWait>;
+  return <CaseRound {...props} story={story} resume={resume} />;
+}
+
+function CaseRound({ unitId, seed, progress, today, onProgress, onFinish, onQuit, story, who, resume }: Props & { story: Dealt; resume: RunState | null }) {
   const unit = unitById.get(unitId);
   // Each step's options gain which is best and why once a pick is marked.
-  const [steps, setSteps] = useState<CaseStep[]>(() => story.steps.map((s) => ({ ...s, options: s.options.map((text) => ({ text, why: '' })) })));
+  const [steps, setSteps] = useState<CaseStep[]>(() => resume?.steps ?? story.steps.map((s) => ({ ...s, options: s.options.map((text) => ({ text, why: '' })) })));
   const [marking, setMarking] = useState(false);
   /** The call tapped, while the server marks it. */
   const [pending, setPending] = useState<number | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
-  const [index, setIndex] = useState(0);
-  const [picks, setPicks] = useState<number[]>([]);
+  const [index, setIndex] = useState(resume?.index ?? 0);
+  const [picks, setPicks] = useState<number[]>(resume?.picks ?? []);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const finished = useRef(false);
+
+  // Kept while the case runs, so a reload is barely a pause.
+  useEffect(() => {
+    if (finished.current) return;
+    saveRun<RunState>({ kind: 'case', at: unitId, seed, day: today, who, state: { story, steps, index, picks } });
+  }, [unitId, seed, today, who, story, steps, index, picks]);
 
   const step = steps[index];
   const picked = picks[index];
@@ -51,6 +76,7 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
+    clearRun();
     const total = steps.length;
     const passed = right >= casePassMark(unitId);
     const before = progress.drills?.[unitId];
@@ -212,7 +238,11 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
           title="Leave this case?"
           body="This go won't count. You can start the case again any time."
           confirmLabel="Leave"
-          onConfirm={onQuit}
+          onConfirm={() => {
+            // Left on purpose: there is nothing to come back to.
+            clearRun();
+            onQuit();
+          }}
           onCancel={() => setConfirmQuit(false)}
         />
       )}

@@ -5,6 +5,7 @@ import type { Progress } from '../lib/types';
 import { Cross } from './icons';
 import type { LessonSummary } from './Lesson';
 import { Bar, ConfirmDialog, MarkNotice, Pill, type Tone } from './ui';
+import { useAskBeforeLosing } from './useLeaveGuard';
 
 /** Props every game screen takes from the app. */
 export interface GameProps {
@@ -15,6 +16,11 @@ export interface GameProps {
   onProgress: (p: Progress) => void;
   onFinish: (summary: LessonSummary) => void;
   onQuit: () => void;
+  /**
+   * Who is playing. Optional because only a screen that keeps its run through a reload needs it
+   * (the desk case does; see src/lib/resume.ts), and the games neither keep one nor pass it on.
+   */
+  who?: string;
 }
 
 /**
@@ -52,6 +58,7 @@ export function GameFrame({
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const unit = unitById.get(unitId);
+  useAskBeforeLosing(started && done < total);
   const rulesOpen = !started || showRules;
   return (
     <div className="flex min-h-[100dvh] flex-col">

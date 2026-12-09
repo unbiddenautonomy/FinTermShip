@@ -43,6 +43,13 @@ repo, and the real database is never touched.
 | a request that never answers lets go | a stalled request leaving the screen dead for ever |
 | a match round can be finished | a round that cannot be completed, with no way out but a reload |
 | each mode answers a tap at once | the same dead tap, in Call It, Headline Desk and Finnections |
+| every screen has a way out | a screen a bad connection strands a learner on, and the blank mock round |
+| an app that cannot fetch its terms says so | a start-up failure with nothing to press |
+| a lesson whose cards can't be fetched is kept | a resumed lesson full of empty questions |
+| a lesson can be left when the server stops | a lesson that holds the learner once marking fails |
+| a reload in a drill comes back to it | a drill's whole run thrown away by a refresh |
+| a reload in a desk case comes back to it | a case's calls thrown away by a refresh |
+| a reload in a mock round keeps the clock | twelve minutes of a timed round thrown away by a refresh |
 
 ## Finding things on the screen
 

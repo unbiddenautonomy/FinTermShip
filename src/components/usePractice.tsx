@@ -3,11 +3,18 @@ import { dealPractice } from '../lib/modes/roundApi';
 import { Button } from './ui';
 
 /** A practice round dealt by the server when the screen opens: the round, or why it couldn't load. */
-export function usePractice<T>(kind: 'fermi' | 'meeting' | 'backtest' | 'case', seed: number, unit?: string): { round: T | null; error: string | null; retry: () => void } {
+export function usePractice<T>(
+  kind: 'fermi' | 'meeting' | 'backtest' | 'case',
+  seed: number,
+  unit?: string,
+  /** False when the screen already has its round in hand, such as one picked up after a reload. */
+  enabled = true,
+): { round: T | null; error: string | null; retry: () => void } {
   const [state, setState] = useState<{ key: string; round: T | null; error: string | null }>({ key: '', round: null, error: null });
   const [attempt, setAttempt] = useState(0);
   const key = `${kind}:${unit ?? ''}:${seed}:${attempt}`;
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     dealPractice<T>(kind, unit).then(
       (round) => live && setState({ key, round, error: null }),
@@ -16,7 +23,7 @@ export function usePractice<T>(kind: 'fermi' | 'meeting' | 'backtest' | 'case', 
     return () => {
       live = false;
     };
-  }, [kind, unit, key]);
+  }, [kind, unit, key, enabled]);
   const here = state.key === key ? state : { round: null, error: null };
   return { ...here, retry: () => setAttempt((a) => a + 1) };
 }

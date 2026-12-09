@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import type { GuideEntry } from './components/Guide';
 import { Home, UnitSheets } from './components/Home';
 import { useAccount } from './components/useAccount';
 import { useCards } from './components/useCards';
 import { wantTerms } from './lib/terms';
 import { CardsGate, CardsToast } from './components/CardsGate';
+import type { GameProps } from './components/GameFrame';
 import { useGameKeys, useSlashKey } from './components/useKeys';
 import { BookIcon, ChartIcon, ChatIcon, GearIcon, Logo, PathIcon } from './components/icons';
 import { withFocus } from './lib/choose';
@@ -33,7 +34,7 @@ import { ModeAccessContext, OwnProgressContext } from './components/modes/modeAc
 import { MODE_INFO, ModeBar } from './components/modes/ModeBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { placeAt, type Place, type Screen, type Tab } from './components/route';
-import { clearLesson, savedLesson, type SavedLesson } from './lib/resume';
+import { clearLesson, clearRun, savedAnyRun, savedLesson, type SavedLesson } from './lib/resume';
 import { ensureCards } from './lib/cards';
 import { useHistory } from './components/useHistory';
 import type { GameId, Progress } from './lib/types';
@@ -134,7 +135,7 @@ function Spinner() {
   return <div className="flex min-h-[60dvh] items-center justify-center text-sm font-bold text-ink-3">Loading…</div>;
 }
 
-const GAME_SCREENS: Record<GameId, typeof MarketGame> = {
+const GAME_SCREENS: Record<GameId, ComponentType<GameProps>> = {
   market: MarketGame,
   payoff: PayoffGame,
   greeks: GreeksGame,
@@ -272,8 +273,17 @@ export default function App() {
   useEffect(() => {
     if (triedResume.current || !progress || !synced) return;
     triedResume.current = true;
+    const me = account.kind === 'in' ? account.me.email : '';
+    // A drill and a desk case have no address either, and each keeps its own run: what this tab
+    // was doing says which to open again. A mock round's address brings it back on its own.
+    if (openedAt.current === '/drill' || openedAt.current === '/case' || openedAt.current === '/game') {
+      const run = savedAnyRun(me, today);
+      if (!run || (run.kind !== 'drill' && run.kind !== 'case')) return clearRun();
+      setScreen({ name: run.kind, unitId: run.at, seed: run.seed });
+      return;
+    }
     if (openedAt.current !== '/lesson') return;
-    const saved = savedLesson(account.kind === 'in' ? account.me.email : '', today);
+    const saved = savedLesson(me, today);
     if (!saved) return clearLesson();
     const ids = [...new Set(saved.items.flatMap((i) => ('termIds' in i.q ? i.q.termIds : 'termId' in i.q ? [i.q.termId] : [])))];
     const seed = Date.now() % 2_147_483_647;
@@ -522,6 +532,7 @@ export default function App() {
           onProgress={update}
           onFinish={(summary) => setScreen({ name: 'results', summary })}
           onQuit={back}
+          who={account.kind === 'in' ? account.me.email : ''}
         />
       );
     case 'game':
@@ -537,6 +548,7 @@ export default function App() {
           onProgress={update}
           onFinish={(summary) => setScreen({ name: 'results', summary })}
           onQuit={back}
+          who={account.kind === 'in' ? account.me.email : ''}
         />
       );
     }
@@ -636,7 +648,17 @@ export default function App() {
         </WithTabs>
       );
     case 'mock':
-      return <MockRound key={screen.round} round={screen.round} progress={progress} today={today} onProgress={update} onBack={() => setScreen({ name: 'careers' })} />;
+      return (
+        <MockRound
+          key={screen.round}
+          round={screen.round}
+          progress={progress}
+          today={today}
+          onProgress={update}
+          onBack={() => setScreen({ name: 'careers' })}
+          who={account.kind === 'in' ? account.me.email : ''}
+        />
+      );
     default:
       return (
         <WithTabs tab="home" onTab={onTab}>

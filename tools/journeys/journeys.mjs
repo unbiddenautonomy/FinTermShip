@@ -40,6 +40,34 @@ const options = (page) => page.locator('button[data-opt]:not([disabled])');
 /** The button that moves a lesson on from a card it only has to show. */
 const onward = (page) => page.getByRole('button', { name: /^(Got it|Next|Continue|Start|Keep going)$/ }).first();
 
+/** How far along a screen says it is, from its own progress bar: a number, or '' if there is none. */
+const along = (page, label) =>
+  page
+    .getByRole('progressbar', { name: label })
+    .first()
+    .getAttribute('aria-valuenow')
+    .catch(() => '');
+
+/** Practice units by kind, for a journey that needs to open one. Early ones, so they are unlocked. */
+const PRACTICE = { drill: ['k1', 'k2', 'k3'], case: ['o7', 'f3', 'x4'] };
+
+/**
+ * Open a practice unit from its sheet on Home, trying each until one starts. Which units a learner
+ * has unlocked depends on their progress, so the journey asks the app rather than assuming.
+ */
+async function startPractice(page, base, kind) {
+  for (const unit of PRACTICE[kind]) {
+    await page.goto(`${base}/?unit=${unit}`, { waitUntil: 'domcontentloaded' });
+    await sleep(2200);
+    const go = page.getByRole('button', { name: /^(Start|Practise)( this)? (drill|case|game)$/i }).first();
+    if (!(await go.count())) continue;
+    await go.click().catch(() => undefined);
+    await sleep(3500);
+    if ((await path(page)) === `/${kind}`) return unit;
+  }
+  return null;
+}
+
 /**
  * Start a lesson from Home. Home offers the easy-terms quiz when one is due, so that is stepped
  * past first; the button that starts a lesson is named for what the learner has waiting.
@@ -304,6 +332,74 @@ export function journeys({ base, open, slow }) {
         if (await yes.count()) await yes.click().catch(() => undefined);
         await sleep(2000);
         check('the learner is out of the lesson', (await path(page)) !== '/lesson', await path(page));
+      },
+    },
+    {
+      name: 'a reload in the middle of a drill comes back to it',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        const unit = await startPractice(page, base, 'drill');
+        check('a drill was started', !!unit, unit ? `unit ${unit}` : await buttons(page));
+        if (!unit) return;
+        // Answer one. Right or wrong, the drill moves on, which is all this needs.
+        await page.keyboard.type('1');
+        await page.keyboard.press('Enter');
+        await sleep(1400);
+        await page.keyboard.press('Enter');
+        await sleep(900);
+        const was = await along(page, 'Drill progress');
+        check('the drill moved on', Number(was) > 0, `at ${was}`);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await sleep(5000);
+        check('still in the drill', (await path(page)) === '/drill', await path(page));
+        check('on the same question', (await along(page, 'Drill progress')) === was, `${await along(page, 'Drill progress')}, was ${was}`);
+      },
+    },
+    {
+      name: 'a reload in the middle of a desk case comes back to it',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        const unit = await startPractice(page, base, 'case');
+        check('a case was started', !!unit, unit ? `unit ${unit}` : await buttons(page));
+        if (!unit) return;
+        const calls = page.locator('main button').filter({ hasText: /\S/ });
+        await calls.first().click().catch(() => undefined);
+        await sleep(1800);
+        await onward(page).click().catch(() => undefined);
+        await sleep(1200);
+        const was = await along(page, 'Case progress');
+        check('the case moved on', Number(was) > 0, `at ${was}`);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await sleep(5000);
+        check('still on the case', (await path(page)) === '/case', await path(page));
+        check('on the same decision', (await along(page, 'Case progress')) === was, `${await along(page, 'Case progress')}, was ${was}`);
+      },
+    },
+    {
+      name: 'a reload in the middle of a mock round keeps the round and the clock',
+      async run(check) {
+        const { page } = await open({ viewport: PHONE });
+        await page.goto(`${base}/mock/Mental%20maths`, { waitUntil: 'domcontentloaded' });
+        await sleep(3000);
+        const start = page.getByRole('button', { name: /^Start the clock$/ }).first();
+        const there = (await start.count()) > 0;
+        check('a mock round can be started', there, there ? '' : await buttons(page));
+        if (!(await start.count())) return;
+        await start.click().catch(() => undefined);
+        await sleep(1500);
+        await page.keyboard.type('1');
+        await page.keyboard.press('Enter');
+        await sleep(1200);
+        const was = await along(page, 'Mock progress');
+        check('the round moved on', Number(was) > 0, `at ${was}`);
+        const clockWas = await page.getByLabel(/^Time left /).first().getAttribute('aria-label').catch(() => '');
+        await sleep(2500);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await sleep(5000);
+        check('still in the round', (await along(page, 'Mock progress')) === was, `${await along(page, 'Mock progress')}, was ${was}`);
+        const clockNow = await page.getByLabel(/^Time left /).first().getAttribute('aria-label').catch(() => '');
+        // The clock does not stop for a reload, any more than it would in the room.
+        check('the clock kept running', !!clockNow && clockNow !== clockWas, `${clockWas} then ${clockNow}`);
       },
     },
     {

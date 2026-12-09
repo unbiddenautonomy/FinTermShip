@@ -3,6 +3,7 @@ import { settleFocus } from '../lib/choose';
 import { categoryOfUnit, unitById } from '../lib/content';
 import { ANSWER_HINT, checkAnswer, clock, DRILLS, drillPasses, recordDrill } from '../lib/drills';
 import { seededRng } from '../lib/questions';
+import { clearRun, saveRun, savedRun } from '../lib/resume';
 import { finishLesson } from '../lib/scheduler';
 import type { Progress } from '../lib/types';
 import { Calculator, Check, Cross, Flame } from './icons';
@@ -17,26 +18,42 @@ interface Props {
   onProgress: (p: Progress) => void;
   onFinish: (summary: LessonSummary) => void;
   onQuit: () => void;
+  /** Who is drilling, so a run is never picked up by another account. */
+  who: string;
+}
+
+/** What a reload needs to carry a drill on. The questions come back from the seed. */
+interface RunState {
+  index: number;
+  right: number;
+  run: { now: number; best: number };
+  missed: { prompt: string; shown: string }[];
+  ms: number;
 }
 
 const KEYS = ['7', '8', '9', 'back', '4', '5', '6', '/', '1', '2', '3', '%', '.', '0', '-', 'check'] as const;
 const MAX_LENGTH = 12;
 
-export function Drill({ unitId, seed, progress, today, onProgress, onFinish, onQuit }: Props) {
+export function Drill({ unitId, seed, progress, today, onProgress, onFinish, onQuit, who }: Props) {
   const spec = DRILLS[unitId];
   const unit = unitById.get(unitId);
   const questions = useMemo(() => spec.make(seededRng(seed)), [spec, seed]);
-  const [index, setIndex] = useState(0);
+  // A drill is not recorded until it ends, so a reload used to throw the whole run away. What this
+  // tab was doing is read back here (src/lib/resume.ts); only this learner's, from today, in this
+  // unit, dealt from this seed, so the questions are the same ones.
+  const picked = useRef(savedRun<RunState>('drill', who, today, unitId));
+  const from = picked.current?.seed === seed ? picked.current.state : null;
+  const [index, setIndex] = useState(from && from.index < questions.length ? from.index : 0);
   const [input, setInput] = useState('');
   const [state, setState] = useState<'ask' | 'right' | 'wrong'>('ask');
   const [hint, setHint] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
-  const [right, setRight] = useState(0);
-  const [run, setRun] = useState({ now: 0, best: 0 });
-  const [missed, setMissed] = useState<{ prompt: string; shown: string }[]>([]);
+  const [right, setRight] = useState(from?.right ?? 0);
+  const [run, setRun] = useState(from?.run ?? { now: 0, best: 0 });
+  const [missed, setMissed] = useState<{ prompt: string; shown: string }[]>(from?.missed ?? []);
   const [confirmQuit, setConfirmQuit] = useState(false);
   /** Thinking time banked so far; the clock stops while feedback shows. */
-  const banked = useRef(0);
+  const banked = useRef(from?.ms ?? 0);
   const askedAt = useRef(performance.now());
   const [shownMs, setShownMs] = useState(0);
   const progressRef = useRef(progress);
@@ -55,10 +72,17 @@ export function Drill({ unitId, seed, progress, today, onProgress, onFinish, onQ
     };
   }, [state, index, confirmQuit]);
 
+  // Kept while the drill runs, including the thinking time, so a reload is barely a pause.
+  useEffect(() => {
+    if (index >= questions.length) return;
+    saveRun<RunState>({ kind: 'drill', at: unitId, seed, day: today, who, state: { index, right, run, missed, ms: Math.round(banked.current + (state === 'ask' ? performance.now() - askedAt.current : 0)) } });
+  }, [unitId, seed, today, who, index, right, run, missed, state, questions.length]);
+
   const finished = useRef(false);
   const finish = useCallback(() => {
     if (finished.current) return;
     finished.current = true;
+    clearRun();
     const ms = Math.round(banked.current);
     const passed = drillPasses(unitId, right, ms);
     const before = progressRef.current.drills?.[unitId];
@@ -242,7 +266,11 @@ export function Drill({ unitId, seed, progress, today, onProgress, onFinish, onQ
           title="Leave this drill?"
           body="This round won't count. You can start a fresh one any time."
           confirmLabel="Leave"
-          onConfirm={onQuit}
+          onConfirm={() => {
+            // Left on purpose: there is nothing to come back to.
+            clearRun();
+            onQuit();
+          }}
           onCancel={() => setConfirmQuit(false)}
         />
       )}
