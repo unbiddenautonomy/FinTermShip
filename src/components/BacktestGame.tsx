@@ -39,6 +39,8 @@ function BacktestRound({ unitId, progress, today, onProgress, onFinish, onQuit, 
   const [markError, setMarkError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Answer[]>([]);
+  /** The line tapped, while the server marks it: which one gives the flaw away is not in the page. */
+  const [pending, setPending] = useState<number | null>(null);
   const finished = useRef(false);
 
   const c = cases[index];
@@ -51,6 +53,7 @@ function BacktestRound({ unitId, progress, today, onProgress, onFinish, onQuit, 
   const pickLine = async (i: number) => {
     if (a || marking) return;
     setMarking(true);
+    setPending(i);
     setMarkError(null);
     try {
       const m = await markPractice<{ answer: number; flaw: Flaw; why: string }>({ kind: 'backtest', id: c.strategy.id, case: c.case });
@@ -61,6 +64,7 @@ function BacktestRound({ unitId, progress, today, onProgress, onFinish, onQuit, 
       setMarkError(markMessage(e));
     } finally {
       setMarking(false);
+      setPending(null);
     }
   };
   const pickName = (i: number) => {
@@ -162,6 +166,8 @@ function BacktestRound({ unitId, progress, today, onProgress, onFinish, onQuit, 
           if (a && i === c.answer) style = 'border-good bg-good-soft';
           else if (a && i === a.line) style = 'animate-shake border-bad bg-bad-soft';
           else if (a) style = 'border-line bg-surface opacity-60';
+          else if (pending === i) style = 'border-sky bg-sky-soft';
+          else if (pending !== null) style = 'border-line bg-surface opacity-60';
           return (
             <li key={l.slot}>
               <button type="button" disabled={!!a || marking} data-key="choice" onClick={() => void pickLine(i)} className={`w-full rounded-2xl border-2 px-4 py-2.5 text-left transition ${style}`}>

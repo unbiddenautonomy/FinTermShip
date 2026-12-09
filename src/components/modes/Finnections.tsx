@@ -218,7 +218,7 @@ export function Finnections({ progress, today, onProgress, onMode }: Props) {
                 Clear
               </button>
               <button type="button" onClick={() => void submit()} disabled={sel.length !== 4 || busy} className="rounded-full px-4 py-1.5 text-[13px] font-extrabold text-white disabled:opacity-40" style={{ background: DEEP }}>
-                Submit
+                {busy ? 'Checking…' : 'Submit'}
               </button>
             </span>
           </div>

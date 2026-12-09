@@ -580,6 +580,9 @@ function Options({
           <button
             key={i}
             type="button"
+            // The journeys (tools/journeys) find the options by this, because their text is card
+            // text and the number beside it is hidden on a phone.
+            data-opt={i}
             disabled={done || busy}
             onClick={() => onPick(i)}
             className={`flex items-center gap-3 rounded-2xl border-2 px-4 font-bold transition ${grid ? 'min-h-[4rem] justify-center py-4 text-center text-lg' : 'py-3.5 text-left text-[15px] leading-snug'} ${style}`}

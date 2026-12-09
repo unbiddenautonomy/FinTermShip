@@ -192,7 +192,7 @@ function FermiRound({ unitId, progress, today, onProgress, onFinish, onQuit, dea
             ))}
           </div>
           <Button className="w-full text-base" onClick={() => void lock()} disabled={marking}>
-            Lock it in
+            {marking ? 'Checking…' : 'Lock it in'}
           </Button>
         </section>
       ) : (

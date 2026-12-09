@@ -1,0 +1,224 @@
+/**
+ * What a learner actually does, driven in a browser against the real Worker. Each journey is a
+ * check with a verdict, so this can be run before a merge; see tools/journeys/README.md.
+ *
+ * These exist because 400-odd unit tests cover pure functions and none of them opens the app.
+ * Every fault they are here to catch lived in the seams: the page, the network and time.
+ */
+const PHONE = { width: 390, height: 844 };
+/** A fair stand-in for a phone on a decent connection: this much delay each way. */
+const RTT = Number(process.env.RTT || 300);
+/** A tap must show something within this, whatever the connection is doing. */
+const FELT_MS = 150;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const felt = (page) => page.evaluate(() => ({ ms: window.__felt, fetches: window.__fetches.slice() }));
+const path = (page) => page.evaluate(() => location.pathname + location.search);
+const text = (page) =>
+  page
+    .locator('main')
+    .first()
+    .innerText()
+    .catch(() => '')
+    .then((t) => t.replace(/\s+/g, ' '));
+
+/** Every button on the screen, by name: what a failing check should report. */
+const buttons = (page) =>
+  page
+    .locator('main button')
+    .allInnerTexts()
+    .then((t) => t.map((s) => s.replace(/\s+/g, ' ').trim()).join(' | '))
+    .catch(() => '');
+
+/**
+ * The buttons that answer the question showing, by the hook Lesson.tsx puts on them. An answered
+ * question keeps its options on the screen, disabled, until the learner moves on, so only the
+ * enabled ones mean "a question is waiting for an answer".
+ */
+const options = (page) => page.locator('button[data-opt]:not([disabled])');
+
+/** The button that moves a lesson on from a card it only has to show. */
+const onward = (page) => page.getByRole('button', { name: /^(Got it|Next|Continue|Start|Keep going)$/ }).first();
+
+/**
+ * Start a lesson from Home. Home offers the easy-terms quiz when one is due, so that is stepped
+ * past first; the button that starts a lesson is named for what the learner has waiting.
+ */
+async function startLesson(page) {
+  // Home offers the easy-terms quiz when one is due, and that offer sits above the day's lesson.
+  const skip = page.getByRole('button', { name: /^Skip it$/ }).first();
+  if (await skip.count()) {
+    await skip.click();
+    await sleep(800);
+  }
+  const start = page.getByRole('button', { name: /^(Start lesson|Continue|Learn \d+ more terms?|Review \d+)$/ }).first();
+  await start.waitFor({ timeout: 20000 });
+  await start.click();
+  await page.waitForURL(/\/lesson/, { timeout: 20000 }).catch(() => undefined);
+  await options(page)
+    .first()
+    .waitFor({ timeout: 20000 })
+    .catch(() => undefined);
+}
+
+/** Walk a lesson forward until a question with options is showing. */
+async function toQuestion(page, tries = 30) {
+  for (let i = 0; i < tries; i++) {
+    if (await options(page).count()) return options(page);
+    const on = onward(page);
+    if (await on.count()) {
+      await on.click().catch(() => undefined);
+      await sleep(500);
+      continue;
+    }
+    await sleep(400);
+  }
+  return null;
+}
+
+/** Answer the question showing, then move the lesson on from the answer. */
+async function answerOne(page, wait) {
+  const opts = await toQuestion(page);
+  if (!opts) return false;
+  await opts.first().click().catch(() => undefined);
+  await sleep(wait);
+  return true;
+}
+
+export function journeys({ base, open, slow }) {
+  return [
+    {
+      name: 'every screen opens, with nothing broken on it',
+      async run(check) {
+        const { page, errors } = await open({ viewport: PHONE });
+        for (const p of ['/', '/progress', '/guide', '/glossary', '/settings', '/careers', '/lines', '/callit', '/exchange', '/headline', '/finnections']) {
+          await page.goto(base + p, { waitUntil: 'networkidle' });
+          await sleep(1200);
+          check(`${p} opens`, (await path(page)) === p, await path(page));
+          check(`${p} has no sideways scroll`, (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) === 0);
+          check(`${p} shows something`, (await text(page)).length > 20);
+        }
+        check('no page threw', errors.length === 0, errors.slice(0, 3).join(' | '));
+      },
+    },
+    {
+      name: 'a pick in a lesson is seen to land at once, on a slow connection',
+      async run(check) {
+        const { page } = await open();
+        await slow(page, RTT);
+        await startLesson(page);
+        const opts = await toQuestion(page);
+        check('a question is showing', !!opts, opts ? '' : await buttons(page));
+        if (!opts) return;
+        for (let i = 0; i < 3; i++) {
+          if (!(await answerOne(page, RTT + 900))) break;
+          const r = await felt(page);
+          // The pick must show before the server answers, not after it.
+          check(`pick ${i + 1} shows within ${FELT_MS}ms`, r.ms !== null && r.ms <= FELT_MS, `${r.ms}ms, request ${r.fetches.map((f) => f.ms).join('/')}ms`);
+        }
+      },
+    },
+    {
+      name: 'a reload in the middle of a lesson comes back to the same question',
+      async run(check) {
+        const { page } = await open();
+        await startLesson(page);
+        const opts = await toQuestion(page);
+        if (opts) {
+          await opts.first().click();
+          await sleep(1200);
+        }
+        const before = await text(page);
+        await page.reload({ waitUntil: 'networkidle' });
+        await sleep(4000);
+        check('still in the lesson', (await path(page)) === '/lesson', await path(page));
+        check('on the same question', (await text(page)).slice(0, 80) === before.slice(0, 80));
+      },
+    },
+    {
+      name: 'a request that never answers lets go instead of killing the screen',
+      async run(check) {
+        const { page } = await open();
+        await startLesson(page);
+        const opts = await toQuestion(page);
+        check('a question is showing', !!opts, opts ? '' : await buttons(page));
+        if (!opts) return;
+        await page.route('**/api/mark', () => {});
+        await opts.first().click();
+        // The deadline in src/lib/modes/roundApi.ts is 15s; allow a little over.
+        await sleep(18000);
+        const said = await page
+          .locator('[role="alert"]')
+          .first()
+          .innerText()
+          .catch(() => '');
+        check('the learner is told', /took too long|offline|try again|went wrong/i.test(said), said || 'nothing was said');
+        check('the options work again', await opts.first().isEnabled().catch(() => false));
+      },
+    },
+    {
+      name: 'a match round can be finished and the lesson moves on',
+      async run(check) {
+        const { page } = await open();
+        await startLesson(page);
+        const atMatch = () => page.getByText('Tap a term on the left, then its meaning on the right.').count().then((n) => n > 0);
+        for (let i = 0; i < 120 && !(await atMatch()); i++) {
+          if (await options(page).count()) {
+            await options(page).first().click().catch(() => undefined);
+            await sleep(900);
+            continue;
+          }
+          const on = onward(page);
+          if (await on.count()) {
+            await on.click().catch(() => undefined);
+            await sleep(500);
+            continue;
+          }
+          if (/Lesson done|day's lesson|Well done/i.test(await text(page))) break;
+          await sleep(400);
+        }
+        if (!(await atMatch())) return check('a match round was reached', false, `not in this lesson: ${(await text(page)).slice(0, 120)}`);
+        check('a match round was reached', true);
+        const cols = page.locator('div[class*="grid-cols-[2fr_3fr]"] > div');
+        const nL = await cols.nth(0).locator('button').count();
+        const nR = await cols.nth(1).locator('button').count();
+        for (let l = 0; l < nL && (await atMatch()); l++) {
+          for (let r = 0; r < nR && (await atMatch()); r++) {
+            const left = cols.nth(0).locator('button').nth(l);
+            const right = cols.nth(1).locator('button').nth(r);
+            if (!(await left.count()) || (await left.isDisabled().catch(() => true))) break;
+            await left.click().catch(() => {});
+            await sleep(150);
+            if (await right.isDisabled().catch(() => true)) continue;
+            await right.click().catch(() => {});
+            await sleep(700);
+            if (await left.isDisabled().catch(() => true)) break;
+          }
+        }
+        await sleep(3000);
+        check('the lesson moved on from it', !(await atMatch()));
+      },
+    },
+    {
+      name: 'each mode answers a tap at once, on a slow connection',
+      async run(check) {
+        for (const mode of ['/callit', '/headline', '/finnections']) {
+          const { page } = await open();
+          await page.goto(base + mode, { waitUntil: 'networkidle' });
+          await sleep(2500);
+          await slow(page, RTT);
+          // The first thing a learner taps on each: a call, a move, a tile.
+          const tap = page.locator('main button').filter({ hasText: /\S/ }).nth(1);
+          if (!(await tap.count())) {
+            check(`${mode} has something to tap`, false);
+            continue;
+          }
+          await tap.click().catch(() => {});
+          await sleep(RTT + 800);
+          const r = await felt(page);
+          check(`${mode} answers a tap within ${FELT_MS}ms`, r.ms !== null && r.ms <= FELT_MS, `${r.ms}ms`);
+        }
+      },
+    },
+  ];
+}

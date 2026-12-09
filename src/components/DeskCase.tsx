@@ -34,6 +34,8 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
   // Each step's options gain which is best and why once a pick is marked.
   const [steps, setSteps] = useState<CaseStep[]>(() => story.steps.map((s) => ({ ...s, options: s.options.map((text) => ({ text, why: '' })) })));
   const [marking, setMarking] = useState(false);
+  /** The call tapped, while the server marks it. */
+  const [pending, setPending] = useState<number | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [picks, setPicks] = useState<number[]>([]);
@@ -83,6 +85,7 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
   const pick = async (i: number) => {
     if (answered || marking) return;
     setMarking(true);
+    setPending(i);
     setMarkError(null);
     try {
       const m = await markPractice<{ options: CaseStep['options'] }>({ kind: 'case', unit: unitId, step: index });
@@ -94,6 +97,7 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
       setMarkError(markMessage(e));
     } finally {
       setMarking(false);
+      setPending(null);
     }
   };
 
@@ -149,7 +153,12 @@ function CaseRound({ unitId, progress, today, onProgress, onFinish, onQuit, stor
               const isPick = picked === i;
               const isBest = i === best;
               const tone = !answered
-                ? 'border-line bg-surface hover:border-brand/50'
+                ? pending === i
+                  ? // Tapped, while the server marks it: which call is best is not in the page.
+                    'border-sky bg-sky-soft'
+                  : pending !== null
+                    ? 'border-line bg-surface opacity-60'
+                    : 'border-line bg-surface hover:border-brand/50'
                 : isBest
                   ? 'border-good bg-good-soft'
                   : isPick

@@ -22,6 +22,7 @@ A Duolingo-style web app for learning and remembering trading, market and quant 
 - **Never commit local test artifacts:** screenshots, scratch scripts, temp data, logs, local databases. Screenshots go in the project's shared files, not the repo.
 - **Keep every useful script, spec and prompt in the repo,** never only in the project folder.
 - **Run the checks before pushing:** `npm test`, `npm run lint`, `npm run build` (the build also validates content and fails if term content or the term list leaks into `dist/`).
+- **Drive the app too, when a change touches a screen, a request or the lesson flow:** `node tools/journeys/run.mjs` opens the real app in a browser against the real Worker and checks what a learner would notice. `npm test` covers pure functions only, so it stays green through faults a learner meets at once (see `tools/journeys/README.md`).
 
 ## How Nachi likes to work
 

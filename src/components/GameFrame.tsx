@@ -110,7 +110,25 @@ export function GameFrame({
 }
 
 /** A full-width row of answer choices, styled like lesson options. */
-export function Choices({ labels, picked, answer, onPick, mono = false }: { labels: string[]; picked: number | null; answer: number; onPick: (i: number) => void; mono?: boolean }) {
+export function Choices({
+  labels,
+  picked,
+  answer,
+  onPick,
+  mono = false,
+  waiting = null,
+}: {
+  labels: string[];
+  picked: number | null;
+  answer: number;
+  onPick: (i: number) => void;
+  mono?: boolean;
+  /**
+   * The option tapped while the server marks it. Which one is right is not in the page, so it
+   * cannot be shown yet; without this the tap did nothing at all for a whole round trip.
+   */
+  waiting?: number | null;
+}) {
   const done = picked !== null;
   return (
     <div className="grid gap-3">
@@ -119,11 +137,13 @@ export function Choices({ labels, picked, answer, onPick, mono = false }: { labe
         if (done && i === answer) style = 'border-good bg-good-soft text-good-ink';
         else if (done && i === picked) style = 'animate-shake border-bad bg-bad-soft text-bad-ink';
         else if (done) style = 'border-line bg-surface text-ink-3 opacity-60';
+        else if (waiting === i) style = 'border-sky bg-sky-soft text-sky-ink';
+        else if (waiting !== null) style = 'border-line bg-surface text-ink-3 opacity-60';
         return (
           <button
             key={i}
             type="button"
-            disabled={done}
+            disabled={done || waiting !== null}
             data-key="choice"
             onClick={() => onPick(i)}
             className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left text-[15px] font-bold leading-snug transition ${style}`}
