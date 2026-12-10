@@ -37,6 +37,8 @@ function MeetingRound({ unitId, progress, today, onProgress, onFinish, onQuit, i
   const [shown, setShown] = useState(1);
   const [left, setLeft] = useState(MEETING.seconds);
   const [answers, setAnswers] = useState<Answer[]>([]);
+  /** The option tapped, while the server marks it. */
+  const [pending, setPending] = useState<number | null>(null);
   const finished = useRef(false);
 
   const item = items[clipIndex];
@@ -57,6 +59,7 @@ function MeetingRound({ unitId, progress, today, onProgress, onFinish, onQuit, i
   const answer = async (picked: number | null) => {
     if (answers.length > flat || marking) return;
     setMarking(true);
+    setPending(picked);
     setMarkError(null);
     try {
       const m = await markPractice<{ answer: string; why: string }>({ kind: 'meeting', id: clip.id, q: qIndex });
@@ -67,6 +70,7 @@ function MeetingRound({ unitId, progress, today, onProgress, onFinish, onQuit, i
       setMarkError(markMessage(e));
     } finally {
       setMarking(false);
+      setPending(null);
     }
   };
 
@@ -207,7 +211,7 @@ function MeetingRound({ unitId, progress, today, onProgress, onFinish, onQuit, i
             </span>
           </div>
           {!locked && <Bar value={left} max={MEETING.seconds} tone={left <= 8 ? 'bad' : 'brand'} label="Time left" />}
-          <Choices labels={question.options} picked={locked ? (a.picked ?? -1) : null} answer={locked ? a.answer : -1} onPick={(i) => void answer(i)} />
+          <Choices labels={question.options} picked={locked ? (a.picked ?? -1) : null} answer={locked ? a.answer : -1} onPick={(i) => void answer(i)} waiting={locked ? null : pending} />
           {locked && (
             <Verdict good={a.right} title={a.right ? 'Right' : a.picked === null ? 'Out of time' : 'Not quite'} next={last ? 'See how you did' : qIndex + 1 < item.questions.length ? 'Next question' : 'Next clip'} onNext={next}>
               <p className="leading-relaxed text-ink-2">{a.why}</p>

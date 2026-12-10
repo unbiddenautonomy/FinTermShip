@@ -11,6 +11,7 @@ import { Cross, Dice } from './icons';
 import type { LessonSummary } from './Lesson';
 import { MarketLevelGame } from './MarketLevelGame';
 import { Bar, Button, ConfirmDialog, Pill, Stepper } from './ui';
+import { useAskBeforeLosing } from './useLeaveGuard';
 
 interface Props {
   unitId: string;
@@ -46,6 +47,8 @@ function DiceMarket({ unitId, seed, progress, today, onProgress, onFinish, onQui
   const [phase, setPhase] = useState<'quote' | 'result'>('quote');
   const turn = phase === 'quote' ? turns.length + 1 : turns.length;
   const over = phase === 'result' && turn === MM.turns;
+  // The dice market has its own frame rather than GameFrame's, so it asks for itself.
+  useAskBeforeLosing(turns.length > 0 && !over);
   const shown = over ? 3 : phase === 'quote' ? shownBefore(turn) : shownBefore(turn + 1);
   const revealedNow = phase === 'result' && MM.revealAfter.includes(turn);
 

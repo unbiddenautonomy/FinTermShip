@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearLesson, LESSON_VERSION, saveLesson, savedLesson, type SavedLesson } from './resume';
+import { clearLesson, clearRun, LESSON_VERSION, saveLesson, savedAnyRun, savedLesson, saveRun, savedRun, type SavedLesson } from './resume';
 
 const store = new Map<string, string>();
 // jsdom isn't set up here, so the one thing this module touches stands in for the tab's storage.
@@ -61,5 +61,52 @@ describe('the lesson a tab was in', () => {
     saveLesson(lesson());
     clearLesson();
     expect(savedLesson('learner@example.test', '2026-12-09')).toBeNull();
+  });
+});
+
+describe('the run a tab was in', () => {
+  beforeEach(() => store.clear());
+
+  const run = { kind: 'drill' as const, at: 'k1', seed: 42, day: '2026-12-09', who: 'learner@example.test', state: { index: 3, right: 2 } };
+
+  it('comes back for the same learner, day, screen and seed', () => {
+    saveRun(run);
+    const back = savedRun<{ index: number; right: number }>('drill', 'learner@example.test', '2026-12-09', 'k1');
+    expect(back?.seed).toBe(42);
+    expect(back?.state.index).toBe(3);
+  });
+
+  it('is not handed to someone else, another day, another screen or another unit', () => {
+    saveRun(run);
+    expect(savedRun('drill', 'other@example.test', '2026-12-09', 'k1')).toBeNull();
+    expect(savedRun('drill', 'learner@example.test', '2026-12-10', 'k1')).toBeNull();
+    // A case must never be opened with a drill's run in it.
+    expect(savedRun('case', 'learner@example.test', '2026-12-09')).toBeNull();
+    // Nor one unit's run into another's.
+    expect(savedRun('drill', 'learner@example.test', '2026-12-09', 'k2')).toBeNull();
+  });
+
+  it('is found without naming the screen, which is how the app knows which to open', () => {
+    saveRun({ ...run, kind: 'case', at: 'u3' });
+    const any = savedAnyRun('learner@example.test', '2026-12-09');
+    expect(any?.kind).toBe('case');
+    expect(any?.at).toBe('u3');
+  });
+
+  it('is dropped when it is nonsense, and gone once the run ends', () => {
+    store.set('fintermship-run', '{oh dear');
+    expect(savedRun('drill', 'learner@example.test', '2026-12-09')).toBeNull();
+    saveRun({ ...run, state: null as never });
+    expect(savedRun('drill', 'learner@example.test', '2026-12-09')).toBeNull();
+    saveRun(run);
+    clearRun();
+    expect(savedAnyRun('learner@example.test', '2026-12-09')).toBeNull();
+  });
+
+  it('keeps one slot, so the screen a learner is on is the one that comes back', () => {
+    saveRun(run);
+    saveRun({ ...run, kind: 'mock', at: 'Mental maths', seed: 7, state: { index: 1, right: 0 } });
+    expect(savedRun('drill', 'learner@example.test', '2026-12-09')).toBeNull();
+    expect(savedAnyRun('learner@example.test', '2026-12-09')?.at).toBe('Mental maths');
   });
 });

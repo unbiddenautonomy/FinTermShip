@@ -256,7 +256,15 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
     return () => window.removeEventListener('keydown', onKey);
   }, [q, picked, marked, answer, next, confirmQuit]);
 
-  if (!q) return null;
+  // Nothing left to show: not reachable through answering, but a blank page with no way off it is
+  // not a thing to leave to chance.
+  if (!q)
+    return (
+      <div className="mx-auto flex min-h-[70dvh] max-w-sm flex-col items-center justify-center gap-4 px-6 text-center">
+        <p className="text-lg font-extrabold text-ink">This lesson has nothing left to show.</p>
+        <Button onClick={onQuit}>Back</Button>
+      </div>
+    );
   const term = 'termId' in q ? termById.get(q.termId) : undefined;
   const scored = q.kind !== 'intro' && q.kind !== 'match' ? q : null;
   const answered = scored !== null && picked !== null && marked !== null;
@@ -294,6 +302,19 @@ export function Lesson({ plan, progress, today, onProgress, onFinish, onQuit, mo
           </Pill>
           {item.retry && <Pill tone="amber">Second try</Pill>}
         </div>
+
+        {/* The question needs its card, and a card comes from the server. One that didn't arrive
+            would otherwise leave the question area empty, with nothing to answer and nothing to
+            press: the lesson can still go on without it. */}
+        {!term && q.kind !== 'match' && (
+          <div className="rounded-3xl border border-dashed border-line px-6 py-10 text-center">
+            <p className="font-extrabold text-ink">This one didn&apos;t load</p>
+            <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-ink-2">It needs a term the server hasn&apos;t sent. The rest of the lesson is fine.</p>
+            <Button variant="secondary" className="mt-5" onClick={next}>
+              Skip it
+            </Button>
+          </div>
+        )}
 
         {q.kind === 'intro' && term && <Intro term={term} voice={voice} />}
 
@@ -580,6 +601,9 @@ function Options({
           <button
             key={i}
             type="button"
+            // The journeys (tools/journeys) find the options by this, because their text is card
+            // text and the number beside it is hidden on a phone.
+            data-opt={i}
             disabled={done || busy}
             onClick={() => onPick(i)}
             className={`flex items-center gap-3 rounded-2xl border-2 px-4 font-bold transition ${grid ? 'min-h-[4rem] justify-center py-4 text-center text-lg' : 'py-3.5 text-left text-[15px] leading-snug'} ${style}`}

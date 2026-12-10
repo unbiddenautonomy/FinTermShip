@@ -3,6 +3,7 @@ import { ANSWER_HINT, checkAnswer, clock } from '../lib/drills';
 import { hasSums, isRight, mockByRound, mockReady, MOCK_MIN, MOCK_READY, newMock, recordMock, type MockAnswer, type MockQuestion, type Sum } from '../lib/mock';
 import { comma } from '../lib/profile';
 import { seededRng } from '../lib/questions';
+import { clearRun, saveRun, savedRun } from '../lib/resume';
 import { dealSums, markPick } from '../lib/session';
 import type { Progress } from '../lib/types';
 import { Briefcase, Check, Cross } from './icons';
@@ -14,16 +15,35 @@ interface Props {
   today: string;
   onProgress: (p: Progress) => void;
   onBack: () => void;
+  /** Who is sitting the round, so one is never picked up by another account. */
+  who: string;
 }
 
 type Phase = 'intro' | 'run' | 'marking' | 'done';
 
+/**
+ * What a reload needs to carry a round on. A mock is marked only at the end, so without this a
+ * reload threw away up to twelve minutes of work. The deadline is kept as wall-clock time, because
+ * the clock does not stop for a reload any more than it would in the room.
+ */
+interface RunState {
+  sums: Sum[] | null;
+  index: number;
+  answers: MockAnswer[];
+  endsAt: number;
+}
+
 /** A timed mock of one interview round: one clock, no feedback until the end. */
-export function MockRound({ round, progress, today, onProgress, onBack }: Props) {
+export function MockRound({ round, progress, today, onProgress, onBack, who }: Props) {
   const spec = mockByRound.get(round)!;
-  const [seed, setSeed] = useState(() => Date.now() % 2_147_483_647);
+  // The round this tab was sitting, if it is this learner's and from today (src/lib/resume.ts).
+  const kept = useRef(savedRun<RunState>('mock', who, today, round));
+  const resume = kept.current?.state ?? null;
+  const [seed, setSeed] = useState(() => kept.current?.seed ?? Date.now() % 2_147_483_647);
   // Worked sums come from the server, sealed; a round of drills alone needs none.
-  const [sums, setSums] = useState<{ seed: number; list: Sum[] | null; error: string | null }>({ seed: -1, list: null, error: null });
+  const [sums, setSums] = useState<{ seed: number; list: Sum[] | null; error: string | null }>(() =>
+    resume?.sums ? { seed: kept.current!.seed, list: resume.sums, error: null } : { seed: -1, list: null, error: null },
+  );
   const needSums = hasSums(spec);
   useEffect(() => {
     if (!needSums || sums.seed === seed) return;
@@ -42,15 +62,17 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
   const [marked, setMarked] = useState<MockQuestion[] | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
   const questions = marked ?? dealt;
-  const [phase, setPhase] = useState<Phase>('intro');
-  const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<MockAnswer[]>([]);
+  const [phase, setPhase] = useState<Phase>(resume ? 'run' : 'intro');
+  const [index, setIndex] = useState(resume?.index ?? 0);
+  const [answers, setAnswers] = useState<MockAnswer[]>(resume?.answers ?? []);
   const [input, setInput] = useState('');
   const [picked, setPicked] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [left, setLeft] = useState(spec.minutes * 60_000);
+  const [left, setLeft] = useState(resume ? Math.max(0, resume.endsAt - Date.now()) : spec.minutes * 60_000);
   const [confirmQuit, setConfirmQuit] = useState(false);
-  const endsAt = useRef(0);
+  // performance.now() starts again with each page load, so a kept deadline comes back through the
+  // wall clock. A round whose time ran out while the tab was away is marked as soon as it opens.
+  const endsAt = useRef(resume ? performance.now() + (resume.endsAt - Date.now()) : 0);
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const best = progress.mocks?.[round];
@@ -70,6 +92,7 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
         return;
       }
       setMarked(out);
+      clearRun();
       const right = out.filter((q, i) => isRight(q, full[i])).length;
       onProgress(recordMock(progressRef.current, round, right, out.length, today));
       setPhase('done');
@@ -88,6 +111,12 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
     setLeft(spec.minutes * 60_000);
     setPhase('run');
   };
+
+  // Kept while the clock runs, so a reload comes back to the same question with the time left.
+  useEffect(() => {
+    if (phase !== 'run') return;
+    saveRun<RunState>({ kind: 'mock', at: round, seed, day: today, who, state: { sums: sums.list, index, answers, endsAt: Date.now() + (endsAt.current - performance.now()) } });
+  }, [phase, round, seed, today, who, sums.list, index, answers]);
 
   // The clock keeps running while the leave dialog is open, as it would in the room.
   const answersRef = useRef(answers);
@@ -193,6 +222,18 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
             </p>
             <Button className="w-full" onClick={() => void finish(answers)}>
               Try again
+            </Button>
+            {/* A mock round has no tabs and no header here, so without this the learner whose
+                connection is down has nothing to press but Try again. */}
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={() => {
+                clearRun();
+                onBack();
+              }}
+            >
+              Leave the round
             </Button>
           </>
         ) : (
@@ -330,7 +371,11 @@ export function MockRound({ round, progress, today, onProgress, onBack }: Props)
           title="Leave this mock?"
           body="The clock is still running. If you leave now, this round won't count."
           confirmLabel="Leave"
-          onConfirm={onBack}
+          onConfirm={() => {
+            // Left on purpose: there is nothing to come back to.
+            clearRun();
+            onBack();
+          }}
           onCancel={() => setConfirmQuit(false)}
         />
       )}
